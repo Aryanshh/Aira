@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
-import { useLiveSync } from "@/lib/use-live-sync";
+import { setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,18 +50,20 @@ export default function CareTeamPage() {
   const [inviteSuccessUrl, setInviteSuccessUrl] = React.useState("");
   const [copiedInvite, setCopiedInvite] = React.useState(false);
 
+  const elderId = selectedElder?.id;
+
   const fetchTeam = React.useCallback(async (silent = false) => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     if (!silent) {
       setLoading(true);
       setError("");
     }
 
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/team`);
+      const res = await fetch(`/api/v1/elders/${elderId}/team`);
       if (res.ok) {
         const data: TeamMember[] = await res.json();
-        setMembers(data);
+        setStateIfChanged(setMembers, data);
       } else if (!silent) {
         setError(t("fetchFailed"));
       }
@@ -70,7 +72,7 @@ export default function CareTeamPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [selectedElder, t]);
+  }, [elderId, t]);
 
   React.useEffect(() => {
     fetchTeam(false);
@@ -82,8 +84,8 @@ export default function CareTeamPage() {
     },
     {
       eventTypes: ["team_updated", "profile_updated"],
-      intervalMs: 4000,
-      enabled: Boolean(selectedElder),
+      intervalMs: 6000,
+      enabled: Boolean(elderId),
     }
   );
 

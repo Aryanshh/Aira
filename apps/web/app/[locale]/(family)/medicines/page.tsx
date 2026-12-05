@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
-import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
+import { emitLocalSync, setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PrescriptionUploadModal } from "@/components/prescription-upload-modal";
@@ -61,6 +61,7 @@ export default function MedicinesListPage() {
   const tCommon = useTranslations("common");
   const locale = useLocale();
   const { selectedElder, isLoading: elderLoading } = useElder();
+  const elderId = selectedElder?.id;
 
   const [medicines, setMedicines] = React.useState<Medicine[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -68,17 +69,17 @@ export default function MedicinesListPage() {
   const [showPrescriptionModal, setShowPrescriptionModal] = React.useState(false);
 
   const fetchMedicines = React.useCallback(async (silent = false) => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     if (!silent) {
       setLoading(true);
       setError("");
     }
 
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/medicines`);
+      const res = await fetch(`/api/v1/elders/${elderId}/medicines`);
       if (res.ok) {
         const data: Medicine[] = await res.json();
-        setMedicines(data);
+        setStateIfChanged(setMedicines, data);
       } else if (!silent) {
         setError(t("fetchFailed"));
       }
@@ -87,7 +88,7 @@ export default function MedicinesListPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [selectedElder, t]);
+  }, [elderId, t]);
 
   React.useEffect(() => {
     fetchMedicines(false);
@@ -99,8 +100,8 @@ export default function MedicinesListPage() {
     },
     {
       eventTypes: ["medicine_updated", "dose_updated", "profile_updated"],
-      intervalMs: 3000,
-      enabled: Boolean(selectedElder),
+      intervalMs: 5000,
+      enabled: Boolean(elderId),
     }
   );
 

@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
-import { useLiveSync } from "@/lib/use-live-sync";
+import { setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 import { AiraLogo } from "@/components/aira-logo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -79,52 +79,53 @@ export default function StatusDashboardPage() {
 
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
+  const elderId = selectedElder?.id;
 
   const fetchDayData = React.useCallback(async () => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/status/day`);
+      const res = await fetch(`/api/v1/elders/${elderId}/status/day`);
       if (res.ok) {
-        setDaySummary(await res.json());
+        setStateIfChanged(setDaySummary, await res.json());
       }
     } catch {
       // Ignored
     }
-  }, [selectedElder]);
+  }, [elderId]);
 
   const fetchWeekData = React.useCallback(async () => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/status/week`);
+      const res = await fetch(`/api/v1/elders/${elderId}/status/week`);
       if (res.ok) {
-        setWeekSummary(await res.json());
+        setStateIfChanged(setWeekSummary, await res.json());
       }
     } catch {
       // Ignored
     }
-  }, [selectedElder]);
+  }, [elderId]);
 
   const fetchMonthData = React.useCallback(async () => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     try {
       const res = await fetch(
-        `/api/v1/elders/${selectedElder.id}/status/month?year=${currentYear}&month=${currentMonth}`
+        `/api/v1/elders/${elderId}/status/month?year=${currentYear}&month=${currentMonth}`
       );
       if (res.ok) {
-        setMonthSummary(await res.json());
+        setStateIfChanged(setMonthSummary, await res.json());
       }
     } catch {
       // Ignored
     }
-  }, [selectedElder, currentYear, currentMonth]);
+  }, [elderId, currentYear, currentMonth]);
 
   React.useEffect(() => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     setLoading(true);
     Promise.all([fetchDayData(), fetchWeekData(), fetchMonthData()]).finally(() => {
       setLoading(false);
     });
-  }, [selectedElder, fetchDayData, fetchWeekData, fetchMonthData]);
+  }, [elderId, fetchDayData, fetchWeekData, fetchMonthData]);
 
   useLiveSync(
     () => {
@@ -134,8 +135,8 @@ export default function StatusDashboardPage() {
     },
     {
       eventTypes: ["dose_updated", "medicine_updated", "profile_updated"],
-      intervalMs: 2500,
-      enabled: Boolean(selectedElder),
+      intervalMs: 5000,
+      enabled: Boolean(elderId),
     }
   );
 

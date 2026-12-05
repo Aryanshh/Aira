@@ -27,7 +27,7 @@ interface DueAlarmData {
 
 export function MedicineAlarmBanner() {
   const elderContext = React.useContext(ElderContext);
-  const selectedElder = elderContext?.selectedElder ?? null;
+  const elderId = elderContext?.selectedElder?.id ?? null;
   const locale = useLocale();
 
   const [activeAlarm, setActiveAlarm] = React.useState<DueAlarmData | null>(null);
@@ -56,8 +56,8 @@ export function MedicineAlarmBanner() {
 
   const checkDueMedicines = React.useCallback(async () => {
     try {
-      const url = selectedElder
-        ? `/api/v1/elders/${selectedElder.id}/doses`
+      const url = elderId
+        ? `/api/v1/elders/${elderId}/doses`
         : `/api/v1/elders/me/doses`;
       const res = await fetch(url);
       if (!res.ok) return;
@@ -94,23 +94,28 @@ export function MedicineAlarmBanner() {
         // Alarm triggers if current time matches dose time or is within 25 minutes after
         const timeDiff = currentTimeMinutes - doseTimeMinutes;
         if (timeDiff >= 0 && timeDiff <= 25) {
-          setActiveAlarm({
-            id: dose.id,
-            medicine_name: dose.medicine_name,
-            dose_label: dose.dose_label,
-            instructions: dose.instructions,
-            scheduled_time: dose.scheduled_time,
-            color_tag: dose.color_tag,
-            isTest: false,
+          setActiveAlarm((curr) => {
+            if (curr && curr.id === dose.id) {
+              return curr;
+            }
+            startContinuousMedicineAlarm();
+            return {
+              id: dose.id,
+              medicine_name: dose.medicine_name,
+              dose_label: dose.dose_label,
+              instructions: dose.instructions,
+              scheduled_time: dose.scheduled_time,
+              color_tag: dose.color_tag,
+              isTest: false,
+            };
           });
-          startContinuousMedicineAlarm();
           break;
         }
       }
     } catch {
       // Ignored
     }
-  }, [selectedElder, snoozedIds]);
+  }, [elderId, snoozedIds]);
 
   React.useEffect(() => {
     checkDueMedicines();
@@ -118,7 +123,7 @@ export function MedicineAlarmBanner() {
 
   useLiveSync(checkDueMedicines, {
     eventTypes: ["dose_updated", "medicine_updated"],
-    intervalMs: 3000,
+    intervalMs: 6000,
   });
 
   // Clean up alarm sound when unmounted
@@ -159,7 +164,7 @@ export function MedicineAlarmBanner() {
       if (!activeAlarm.isTest) {
         try {
           await fetch(`/api/v1/doses/${activeAlarm.id}/take`, { method: "POST" });
-          emitLocalSync("dose_updated", selectedElder?.id, { dose_id: activeAlarm.id, status: "taken" });
+          emitLocalSync("dose_updated", elderId ?? undefined, { dose_id: activeAlarm.id, status: "taken" });
         } catch {
           // Ignored
         }

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { AiraLogo } from "@/components/aira-logo";
 import { MedicineAlarmBanner } from "@/components/medicine-alarm-banner";
-import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
+import { emitLocalSync, setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 import {
   isSosSirenPlaying,
   playMedicineChime,
@@ -133,6 +133,7 @@ export default function ElderSimpleViewPage() {
 
   // Undo countdown timers for taken doses
   const [undoTimeLeft, setUndoTimeLeft] = React.useState<Record<string, number>>({});
+  const lastRemoteLanguageRef = React.useRef<string | null>(null);
 
   // Clock tick
   React.useEffect(() => {
@@ -213,23 +214,23 @@ export default function ElderSimpleViewPage() {
       const profRes = await fetch("/api/v1/elders/me/profile");
       if (profRes.ok) {
         const profData: ElderProfile = await profRes.json();
-        setProfile(profData);
-        if (typeof profData.text_size === "number" && profData.text_size !== textSize) {
-          setTextSize(profData.text_size);
+        setStateIfChanged<ElderProfile | null>(setProfile, profData);
+        if (typeof profData.text_size === "number") {
+          setTextSize((prev) => (prev === profData.text_size ? prev : profData.text_size));
         }
-        // Bi-directional language sync: if caregiver or hardware changed language, sync elder screen locale
-        if (
-          profData.language &&
-          (profData.language === "hi" || profData.language === "en") &&
-          profData.language !== locale
-        ) {
-          router.push(`/${profData.language}/elder`);
+        // Only redirect locale when remote language preference genuinely changed from what we last observed
+        const prevRemoteLang = lastRemoteLanguageRef.current;
+        if (profData.language === "hi" || profData.language === "en") {
+          lastRemoteLanguageRef.current = profData.language;
+          if (prevRemoteLang !== null && prevRemoteLang !== profData.language && profData.language !== locale) {
+            router.push(`/${profData.language}/elder`);
+          }
         }
         localStorage.setItem("aira_elder_profile", JSON.stringify(profData));
       } else if (!navigator.onLine) {
         const cachedProf = localStorage.getItem("aira_elder_profile");
-        if (cachedProf) setProfile(JSON.parse(cachedProf));
-      } else {
+        if (cachedProf) setStateIfChanged(setProfile, JSON.parse(cachedProf));
+      } else if (profRes.status === 401 || profRes.status === 403) {
         // Not authenticated as elder
         router.push(`/${locale}/login`);
         return;
@@ -239,31 +240,42 @@ export default function ElderSimpleViewPage() {
       const dosesRes = await fetch("/api/v1/elders/me/doses");
       if (dosesRes.ok) {
         const dosesData: DoseItem[] = await dosesRes.json();
-        setDoses(dosesData);
+        setStateIfChanged(setDoses, dosesData);
         localStorage.setItem("aira_elder_doses", JSON.stringify(dosesData));
 
-        // Initialize undo countdowns for taken doses within 10 minutes
-        const initialUndos: Record<string, number> = {};
-        dosesData.forEach((d) => {
-          if (d.status === "taken" && d.can_undo) {
-            initialUndos[d.id] = 600; // 10 minutes default
+        // Preserve already-ticking undo countdowns instead of resetting them on every poll
+        setUndoTimeLeft((prev) => {
+          const next: Record<string, number> = {};
+          let changed = false;
+          dosesData.forEach((d) => {
+            if (d.status === "taken" && d.can_undo) {
+              if (prev[d.id] !== undefined) {
+                next[d.id] = prev[d.id];
+              } else {
+                next[d.id] = 600;
+                changed = true;
+              }
+            }
+          });
+          if (!changed && Object.keys(prev).length === Object.keys(next).length) {
+            return prev;
           }
+          return next;
         });
-        setUndoTimeLeft(initialUndos);
       } else if (!navigator.onLine) {
         const cachedDoses = localStorage.getItem("aira_elder_doses");
-        if (cachedDoses) setDoses(JSON.parse(cachedDoses));
+        if (cachedDoses) setStateIfChanged(setDoses, JSON.parse(cachedDoses));
       }
 
       // 3. Contacts
       const contactsRes = await fetch("/api/v1/elders/me/contacts");
       if (contactsRes.ok) {
         const contactsData: ContactItem[] = await contactsRes.json();
-        setContacts(contactsData);
+        setStateIfChanged(setContacts, contactsData);
         localStorage.setItem("aira_elder_contacts", JSON.stringify(contactsData));
       } else if (!navigator.onLine) {
         const cachedContacts = localStorage.getItem("aira_elder_contacts");
-        if (cachedContacts) setContacts(JSON.parse(cachedContacts));
+        if (cachedContacts) setStateIfChanged(setContacts, JSON.parse(cachedContacts));
       }
 
       // 4. Active SOS status (hard sync with caregiver resolve & Pi hardware triggers)
@@ -299,7 +311,7 @@ export default function ElderSimpleViewPage() {
 
   useLiveSync(fetchElderData, {
     eventTypes: ["profile_updated", "dose_updated", "medicine_updated", "contact_updated", "sos_updated"],
-    intervalMs: 2500,
+    intervalMs: 4000,
   });
 
   // Clean up sirens when navigating away

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
-import { useLiveSync } from "@/lib/use-live-sync";
+import { setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 import {
   isSosSirenPlaying,
   startContinuousSosSiren,
@@ -119,39 +119,41 @@ export default function SosManagementPage() {
     };
   }, []);
 
+  const elderId = selectedElder?.id;
+
   const fetchContacts = React.useCallback(async (silent = false) => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     if (!silent) {
       setLoadingContacts(true);
       setContactError(null);
     }
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/contacts`);
+      const res = await fetch(`/api/v1/elders/${elderId}/contacts`);
       if (!res.ok) throw new Error(t("fetchContactsFailed"));
       const data = await res.json();
-      setContacts(data);
+      setStateIfChanged(setContacts, data);
     } catch (err) {
       if (!silent) setContactError(err instanceof Error ? err.message : t("fetchContactsFailed"));
     } finally {
       if (!silent) setLoadingContacts(false);
     }
-  }, [selectedElder, t]);
+  }, [elderId, t]);
 
   const fetchHistory = React.useCallback(async (silent = false) => {
-    if (!selectedElder) return;
+    if (!elderId) return;
     if (!silent) setLoadingHistory(true);
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/sos`);
+      const res = await fetch(`/api/v1/elders/${elderId}/sos`);
       if (res.ok) {
         const data = await res.json();
-        setHistory(data);
+        setStateIfChanged(setHistory, data);
       }
     } catch {
       // Ignore background network error
     } finally {
       if (!silent) setLoadingHistory(false);
     }
-  }, [selectedElder]);
+  }, [elderId]);
 
   React.useEffect(() => {
     fetchContacts(false);
@@ -165,8 +167,8 @@ export default function SosManagementPage() {
     },
     {
       eventTypes: ["sos_updated", "contact_updated", "profile_updated"],
-      intervalMs: 2500,
-      enabled: Boolean(selectedElder),
+      intervalMs: 5000,
+      enabled: Boolean(elderId),
     }
   );
 

@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { AlertCircle, CheckCircle2, Clock, Volume2, VolumeX, X } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
-import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
+import { emitLocalSync, setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 import {
   isSosSirenPlaying,
   playSosPulse,
@@ -38,6 +38,7 @@ interface ActiveSosEvent {
 
 export function SosLiveBanner() {
   const { selectedElder } = useElder();
+  const elderId = selectedElder?.id;
   const locale = useLocale();
   const t = useTranslations("sos");
   const tCommon = useTranslations("common");
@@ -61,17 +62,17 @@ export function SosLiveBanner() {
   };
 
   const fetchActiveSos = React.useCallback(async () => {
-    if (!selectedElder) {
+    if (!elderId) {
       setActiveSos(null);
       stopSosSiren();
       return;
     }
     try {
-      const res = await fetch(`/api/v1/elders/${selectedElder.id}/sos/active`);
+      const res = await fetch(`/api/v1/elders/${elderId}/sos/active`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.status === "active") {
-          setActiveSos(data);
+          setStateIfChanged(setActiveSos, data);
           // Sound continuous emergency siren if this is a newly arrived active SOS
           if (prevSosIdRef.current !== data.id) {
             prevSosIdRef.current = data.id;
@@ -79,15 +80,17 @@ export function SosLiveBanner() {
             startContinuousSosSiren();
           }
         } else {
-          setActiveSos(null);
-          prevSosIdRef.current = null;
-          stopSosSiren();
+          setActiveSos((prev) => (prev === null ? prev : null));
+          if (prevSosIdRef.current !== null) {
+            prevSosIdRef.current = null;
+            stopSosSiren();
+          }
         }
       }
     } catch {
       // Ignore background network transient
     }
-  }, [selectedElder]);
+  }, [elderId]);
 
   React.useEffect(() => {
     fetchActiveSos();
@@ -98,8 +101,8 @@ export function SosLiveBanner() {
 
   useLiveSync(fetchActiveSos, {
     eventTypes: ["sos_updated"],
-    intervalMs: 2500,
-    enabled: Boolean(selectedElder),
+    intervalMs: 4000,
+    enabled: Boolean(elderId),
   });
 
   const handleResolve = async (e: React.FormEvent) => {

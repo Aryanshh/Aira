@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
+import { emitLocalSync, setStateIfChanged, useLiveSync } from "@/lib/use-live-sync";
 
 export interface ElderSummary {
   id: string;
@@ -52,19 +52,19 @@ export function ElderProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/v1/elders");
       if (res.ok) {
         const data: ElderSummary[] = await res.json();
-        setElders(data);
+        setStateIfChanged(setElders, data);
 
         // Retain previous selection if valid, or default to first elder
         const stored = typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
         if (stored && data.some((e) => e.id === stored)) {
-          setSelectedElderId(stored);
+          setSelectedElderId((prev) => (prev === stored ? prev : stored));
         } else if (data.length > 0) {
           setSelectedElderId((prev) => (prev && data.some((e) => e.id === prev) ? prev : data[0].id));
           if (typeof window !== "undefined") {
             localStorage.setItem(STORAGE_KEY, data[0].id);
           }
         } else {
-          setSelectedElderId(null);
+          setSelectedElderId((prev) => (prev === null ? prev : null));
           if (typeof window !== "undefined") {
             localStorage.removeItem(STORAGE_KEY);
           }
