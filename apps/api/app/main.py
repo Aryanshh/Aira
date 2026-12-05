@@ -47,14 +47,26 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS configuration
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[settings.WEB_ORIGIN, "http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS configuration (supports wildcard via regex when credentials are enabled)
+_raw_origins = [o.strip() for o in settings.WEB_ORIGIN.split(",") if o.strip()]
+if "*" in _raw_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"https?://.*",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    if "http://localhost:3000" not in _raw_origins:
+        _raw_origins.append("http://localhost:3000")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_raw_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 # Error handlers
 register_error_handlers(app)

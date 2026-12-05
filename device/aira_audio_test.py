@@ -44,9 +44,16 @@ except ImportError:
     tts_speak = None
 
 try:
-    from aira_chat import AiraChatBot, run_chat_loop as aira_chat_run_loop
+    from aira_chat import (
+        AiraChatBot,
+        create_clean_mic_stream,
+        heard_wake_word,
+        run_chat_loop as aira_chat_run_loop,
+    )
 except ImportError:
     AiraChatBot = None
+    create_clean_mic_stream = None
+    heard_wake_word = None
     aira_chat_run_loop = None
 
 def get_best_vosk_model_path(requested: str | None = None) -> str:
@@ -75,58 +82,6 @@ TARGET_RATE = 16000
 DEFAULT_MODEL = get_best_vosk_model_path()
 DEFAULT_REPLY = "नमस्ते! आपकी दोपहर की दवा तैयार है, क्या आपने खाना खा लिया?"
 DEFAULT_VOICE = "swara"
-
-# Wake-word phonetic variations (English, Hinglish & Devanagari Hindi)
-HEADS = ["hey", "hay", "hi", "hello", "ok", "okay", "namaste", "suno", "arey", "he", "oye", "ha"]
-STRONG_NAMES = ["aira", "airah", "ayra", "eira", "aaira"]
-NAMES = STRONG_NAMES + ["ira", "era", "aria", "arya", "aera", "ayara", "area", "added", "ida"]
-DEVANAGARI_WAKE = [
-    "आइरा", "आयरा", "ऐरा", "इरा", "ईरा", "एरा", "आएरा", "अयरा", "एयरा", "अइरा", "आरा", "एयर",
-    "हे आइरा", "नमस्ते आइरा", "सुनो आइरा", "हाय आइरा", "है आइरा", "हेलो आइरा",
-    "नमस्ते", "नमस्कार", "सुनो", "हेलो", "हलो", "प्रणाम",
-]
-
-
-def heard_wake_word(text: str) -> bool:
-    """Fuzzy matching for 'Hey Aira' in English, Hinglish, and Devanagari Hindi."""
-    raw = text.strip()
-    if not raw:
-        return False
-
-    # Check 1: Devanagari Hindi direct keywords & compounds
-    for w in DEVANAGARI_WAKE:
-        if w in raw:
-            return True
-
-    # Check 2: Devanagari phonetic combinations (e.g. "है" + "आइरा" / "हे" + "आयरा")
-    deva_heads = ["हे", "हाय", "है", "हलो", "हेलो", "नमस्ते", "नमस्कार", "सुनो", "अरे", "ओ"]
-    deva_names = ["आइरा", "आयरा", "ऐरा", "इरा", "ईरा", "एरा", "आएरा", "अयरा", "एयरा", "अइरा", "आरा", "एयर"]
-    tokens_deva = raw.split()
-    for tok in tokens_deva:
-        if tok in deva_names:
-            return True
-    for i, tok in enumerate(tokens_deva):
-        if tok in deva_heads and i + 1 < len(tokens_deva) and tokens_deva[i + 1] in deva_names:
-            return True
-
-    # Check 3: English / Hinglish Latin words
-    cleaned = re.sub(r"[^a-zA-Z\s]", " ", raw.lower())
-    cleaned = re.sub(r"\b(i|ay|ai)\s+(ra|rah)\b", "aira", cleaned)
-    tokens = [w for w in cleaned.split() if w]
-
-    if not tokens:
-        return False
-
-    for i, tok in enumerate(tokens):
-        if tok in STRONG_NAMES:
-            return True
-        if tok in HEADS and i + 1 < len(tokens):
-            if tokens[i + 1] in NAMES:
-                return True
-            if tokens[i + 1].startswith("air") or tokens[i + 1].startswith("ayr"):
-                return True
-
-    return False
 
 
 def check_manual_wake_trigger() -> bool:
@@ -692,120 +647,6 @@ def cmd_mic(device: int | str | None = None, seconds: int = 8) -> None:
     with sd.InputStream(device=device, channels=1, samplerate=rate, callback=callback):
         time.sleep(seconds)
     print("\n✅ Mic level check complete.")
-
-
-def create_clean_mic_stream(device: int | str | None, audio_q: queue.Queue[bytes]):
-    """
-    Creates clean, artifact-free 16kHz mono int16 stream for Vosk.
-    Auto-detects the hardware sample rate supported by the USB soundcard.
-    Uses C-level audioop.ratecv with continuous filter state to eliminate
-    phase distortion, robotic jitter, and block-boundary clicks.
-    """
-    dev_info = sd.query_devices(device, "input")
-    hw_rate = int(dev_info.get("default_samplerate", 44100))
-
-    # Probe which rate the hardware accepts without throwing ALSA errors
-    candidates = [hw_rate, 48000, 44100, 16000]
-    candidates = list(dict.fromkeys(candidates))
-
-    supported_rate = hw_rate
-    for cand in candidates:
-        try:
-            sd.check_input_settings(device=device, channels=1, dtype="int16", samplerate=cand)
-            supported_rate = cand
-            break
-        except Exception:
-            continue
-
-    # Case 1: Native 16000 Hz if hardware supports it directly
-    if supported_rate == 16000:
-        try:
-            def raw_cb(indata, frames, time_info, status):
-                audio_q.put(bytes(indata))
-
-            stream = sd.RawInputStream(
-                samplerate=16000,
-                blocksize=4000,
-                device=device,
-                dtype="int16",
-                channels=1,
-                callback=raw_cb,
-            )
-            return stream, "16000 Hz (Native ALSA)"
-        except Exception:
-            pass
-
-    # Case 2: 48000 Hz with 3:1 integer decimation (anti-aliased boxcar)
-    if supported_rate == 48000:
-        try:
-            def cb_48k(indata, frames, time_info, status):
-                mono = indata[:, 0] if indata.ndim > 1 else indata
-                dec = (mono[0::3].astype(np.int32) + mono[1::3].astype(np.int32) + mono[2::3].astype(np.int32)) // 3
-                audio_q.put(dec.astype(np.int16).tobytes())
-
-            stream = sd.InputStream(
-                samplerate=48000,
-                blocksize=4800,  # 100ms blocks
-                device=device,
-                dtype="int16",
-                channels=1,
-                callback=cb_48k,
-            )
-            return stream, "48000 Hz (Clean 3:1 Decimation to 16kHz)"
-        except Exception:
-            pass
-
-    # Case 3: 44100 Hz (or arbitrary rate) using Python's built-in C audioop.ratecv
-    if audioop is not None:
-        state = None
-
-        def cb_audioop(indata, frames, time_info, status):
-            nonlocal state
-            raw_bytes = indata.tobytes() if isinstance(indata, np.ndarray) else bytes(indata)
-            resampled, state = audioop.ratecv(raw_bytes, 2, 1, supported_rate, 16000, state)
-            audio_q.put(resampled)
-
-        blocksize = int(supported_rate * 0.1)  # 100ms buffer
-        stream = sd.InputStream(
-            samplerate=supported_rate,
-            blocksize=blocksize,
-            device=device,
-            dtype="int16",
-            channels=1,
-            callback=cb_audioop,
-        )
-        return stream, f"{supported_rate} Hz (Continuous C-Resample to 16kHz)"
-
-    # Case 4: Pure numpy phase-accumulating fallback
-    phase_acc = 0.0
-    step = supported_rate / 16000.0
-
-    def cb_phase(indata, frames, time_info, status):
-        nonlocal phase_acc
-        mono = indata[:, 0] if indata.ndim > 1 else indata
-        in_len = len(mono)
-        indices = []
-        curr = phase_acc
-        while curr < in_len:
-            indices.append(curr)
-            curr += step
-        phase_acc = curr - in_len
-
-        if indices:
-            idx_arr = np.array(indices)
-            resampled = np.interp(idx_arr, np.arange(in_len), mono)
-            audio_q.put(resampled.astype(np.int16).tobytes())
-
-    blocksize = int(supported_rate * 0.1)
-    stream = sd.InputStream(
-        samplerate=supported_rate,
-        blocksize=blocksize,
-        device=device,
-        dtype="int16",
-        channels=1,
-        callback=cb_phase,
-    )
-    return stream, f"{supported_rate} Hz (Continuous Phase-Preserving to 16kHz)"
 
 
 def cmd_test_mic(device: int | str | None = None, seconds: int = 5, sink: str | None = None) -> None:

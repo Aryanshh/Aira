@@ -16,14 +16,123 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import socket
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 
 
-CACHE_FILE = "/tmp/aira_sync_cache.json" if sys.platform != "win32" else os.path.join(os.environ.get("TEMP", "."), "aira_sync_cache.json")
+DEFAULT_API_URL = "https://aira-api.onrender.com"
+_TMP_DIR = "/tmp" if sys.platform != "win32" else os.environ.get("TEMP", ".")
+CACHE_FILE = os.path.join(_TMP_DIR, "aira_sync_cache.json")
+TOUCH_WAKE_FILE = os.path.join(_TMP_DIR, "aira_touch_wake")
+
+
+def load_aira_env() -> List[str]:
+    """
+    Loads KEY=VALUE pairs from device/.env, ~/aira/.env, and repo root .env
+    without overwriting existing environment variables.
+    """
+    device_dir = os.path.dirname(os.path.abspath(__file__))
+    repo_root = os.path.dirname(device_dir)
+    candidates = [
+        os.path.join(device_dir, ".env"),
+        os.path.expanduser("~/aira/.env"),
+        os.path.join(repo_root, ".env"),
+    ]
+    loaded: List[str] = []
+    for env_path in candidates:
+        if not os.path.isfile(env_path):
+            continue
+        try:
+            with open(env_path, "r", encoding="utf-8") as fh:
+                for raw_line in fh:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, val = line.split("=", 1)
+                    key = key.strip()
+                    if key.startswith("export "):
+                        key = key[7:].strip()
+                    val = val.strip()
+                    if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                        val = val[1:-1]
+                    if key and key not in os.environ:
+                        os.environ[key] = val
+            loaded.append(env_path)
+        except Exception:
+            continue
+    return loaded
+
+
+def wait_for_internet_and_backend(
+    api_url: str | None = None,
+    max_wait_sec: int = 90,
+    check_interval: float = 3.0,
+) -> bool:
+    """
+    Waits until Wi-Fi/internet is reachable and wakes the backend (e.g. Render free tier).
+    Returns True if backend responds healthy within max_wait_sec, False otherwise.
+    """
+    load_aira_env()
+    target = (api_url or os.environ.get("AIRA_API_URL") or DEFAULT_API_URL).rstrip("/")
+    parsed = urllib.parse.urlparse(target)
+    is_local = parsed.hostname in ("localhost", "127.0.0.1", "0.0.0.0")
+    health_url = f"{target}/health"
+
+    deadline = time.time() + max_wait_sec
+    internet_ok = is_local
+
+    print(f"🌐 Checking connectivity ({target})...")
+    while time.time() < deadline:
+        if not internet_ok:
+            try:
+                sock = socket.create_connection(("8.8.8.8", 53), timeout=2.5)
+                sock.close()
+                internet_ok = True
+                print("✅ Internet connection active! Waking AIRA backend...")
+            except OSError:
+                remaining = max(0, int(deadline - time.time()))
+                print(f"⏳ Waiting for Wi-Fi / internet... ({remaining}s left)")
+                time.sleep(check_interval)
+                continue
+
+        try:
+            req = urllib.request.Request(health_url, method="GET")
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if 200 <= resp.status < 300:
+                    print(f"🟢 AIRA Backend is online and ready ({target})!")
+                    return True
+        except Exception:
+            remaining = max(0, int(deadline - time.time()))
+            print(f"⏳ Backend waking up or unreachable, retrying... ({remaining}s left)")
+            time.sleep(check_interval)
+
+    print("⚠️ Network/backend wait timed out; continuing with offline cache fallback.")
+    return False
+
+
+def signal_touch_wake() -> None:
+    """Signals the voice daemon (via temp flag file) to wake up and listen immediately."""
+    try:
+        with open(TOUCH_WAKE_FILE, "w", encoding="utf-8") as fh:
+            fh.write(str(time.time()))
+    except Exception:
+        pass
+
+
+def consume_touch_wake() -> bool:
+    """Checks and clears a pending touchscreen wake request."""
+    if not os.path.exists(TOUCH_WAKE_FILE):
+        return False
+    try:
+        os.remove(TOUCH_WAKE_FILE)
+    except OSError:
+        pass
+    return True
 
 
 class AiraApiClient:
@@ -39,8 +148,9 @@ class AiraApiClient:
         pin: str | None = None,
         device_label: str = "AIRA Raspberry Pi Hardware",
     ) -> None:
-        # Default to environment variable or localhost:8000
-        self.base_url = (base_url or os.environ.get("AIRA_API_URL") or "http://localhost:8000").rstrip("/")
+        load_aira_env()
+        # Default to environment variable or Render cloud URL
+        self.base_url = (base_url or os.environ.get("AIRA_API_URL") or DEFAULT_API_URL).rstrip("/")
         self.access_code = (access_code or os.environ.get("AIRA_ACCESS_CODE") or "AIRA-7K3Q").strip().upper()
         self.pin = (pin or os.environ.get("AIRA_PIN") or "1234").strip()
         self.device_label = device_label

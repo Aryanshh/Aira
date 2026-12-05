@@ -67,16 +67,31 @@ except ImportError:
 
 # Modular TTS engine from aira_tts
 try:
-    from aira_tts import speak as tts_speak
+    from aira_tts import auto_connect_speaker, speak as tts_speak
 except ImportError:
+    auto_connect_speaker = None
     tts_speak = None
 
-# Webapp API Client
+# Webapp API Client & boot helpers
 try:
-    from aira_client import AiraApiClient, get_api_client
+    from aira_client import (
+        AiraApiClient,
+        DEFAULT_API_URL,
+        consume_touch_wake,
+        get_api_client,
+        load_aira_env,
+        wait_for_internet_and_backend,
+    )
 except ImportError:
     AiraApiClient = None  # type: ignore
+    DEFAULT_API_URL = "https://aira-api.onrender.com"
+    consume_touch_wake = lambda: False  # noqa: E731
     get_api_client = None  # type: ignore
+    load_aira_env = lambda: []  # noqa: E731
+    wait_for_internet_and_backend = lambda *a, **kw: False  # noqa: E731
+
+# Load .env configuration immediately so defaults (Vosk model, API URL, keys) resolve cleanly
+load_aira_env()
 
 
 def get_best_vosk_model_path(requested: str | None = None) -> str:
@@ -104,11 +119,15 @@ def get_best_vosk_model_path(requested: str | None = None) -> str:
 TARGET_RATE = 16000
 DEFAULT_MODEL = get_best_vosk_model_path()
 DEFAULT_VOICE = "swara"
+DEFAULT_MIC_GAIN = float(os.environ.get("AIRA_MIC_GAIN", "2.5"))
 DEFAULT_QUERY_WAV = "/tmp/aira_query.wav" if sys.platform != "win32" else os.path.join(os.environ.get("TEMP", "."), "aira_query.wav")
 CHIME_WAV = "/tmp/aira_alarm_chime.wav" if sys.platform != "win32" else os.path.join(os.environ.get("TEMP", "."), "aira_alarm_chime.wav")
 
 # Audio lock to prevent reminder thread and chat loop from speaking simultaneously
 _audio_lock = threading.Lock()
+# Microphone lock + yield event so alarm daemon & wake listener never open USB mic simultaneously
+_mic_lock = threading.Lock()
+_alarm_mic_requested = threading.Event()
 
 
 # Clean family jokes for elders in Hindi
@@ -119,44 +138,127 @@ HINDI_JOKES = [
     "बेटा: पिताजी, आज हमारे मास्टर जी ने पूछा कि ताजमहल किसने बनवाया? पिता: तो तुमने क्या कहा? बेटा: मैंने बोल दिया कि कारीगरों ने!",
 ]
 
+# Wake-word phonetic variations (English, Hinglish & Devanagari Hindi)
+HEADS = ["hey", "hay", "hi", "hello", "ok", "okay", "namaste", "suno", "arey", "he", "oye", "ha"]
+STRONG_NAMES = ["aira", "airah", "ayra", "eira", "aaira"]
+NAMES = STRONG_NAMES + ["ira", "era", "aria", "arya", "aera", "ayara", "area", "added", "ida"]
+DEVANAGARI_WAKE = [
+    "आइरा", "आयरा", "ऐरा", "इरा", "ईरा", "एरा", "आएरा", "अयरा", "एयरा", "अइरा", "आरा", "एयर",
+    "हे आइरा", "नमस्ते आइरा", "सुनो आइरा", "हाय आइरा", "है आइरा", "हेलो आइरा",
+    "नमस्ते", "नमस्कार", "सुनो", "हेलो", "हलो", "प्रणाम",
+]
 
-def check_manual_wake_trigger() -> bool:
-    """Non-blocking check if user pressed Enter in terminal."""
+
+def heard_wake_word(text: str) -> bool:
+    """Fuzzy matching for 'Hey Aira' in English, Hinglish, and Devanagari Hindi."""
+    raw = text.strip()
+    if not raw:
+        return False
+
+    for w in DEVANAGARI_WAKE:
+        if w in raw:
+            return True
+
+    deva_heads = ["हे", "हाय", "है", "हलो", "हेलो", "नमस्ते", "नमस्कार", "सुनो", "अरे", "ओ"]
+    deva_names = ["आइरा", "आयरा", "ऐरा", "इरा", "ईरा", "एरा", "आएरा", "अयरा", "एयरा", "अइरा", "आरा", "एयर"]
+    tokens_deva = raw.split()
+    for tok in tokens_deva:
+        if tok in deva_names:
+            return True
+    for i, tok in enumerate(tokens_deva):
+        if tok in deva_heads and i + 1 < len(tokens_deva) and tokens_deva[i + 1] in deva_names:
+            return True
+
+    cleaned = re.sub(r"[^a-zA-Z\s]", " ", raw.lower())
+    cleaned = re.sub(r"\b(i|ay|ai)\s+(ra|rah)\b", "aira", cleaned)
+    tokens = [w for w in cleaned.split() if w]
+    if not tokens:
+        return False
+
+    for i, tok in enumerate(tokens):
+        if tok in STRONG_NAMES:
+            return True
+        if tok in HEADS and i + 1 < len(tokens):
+            nxt = tokens[i + 1]
+            if nxt in NAMES or nxt.startswith("air") or nxt.startswith("ayr"):
+                return True
+
+    return False
+
+
+def poll_terminal_trigger() -> str | None:
+    """
+    Non-blocking check for interactive terminal input.
+    Returns None if nothing pressed, '' for bare Enter/Space, or typed text string.
+    Safely returns None when running headless (e.g. systemd service without TTY).
+    """
     try:
+        if not sys.stdin or not sys.stdin.isatty():
+            return None
         if sys.platform != "win32":
             import select
             if sys.stdin in select.select([sys.stdin], [], [], 0.0)[0]:
-                sys.stdin.readline()
-                return True
+                line = sys.stdin.readline()
+                return line.strip() if line else None
         else:
             import msvcrt
             if msvcrt.kbhit():
                 ch = msvcrt.getch()
                 if ch in (b"\r", b"\n", b" "):
-                    return True
+                    return ""
     except Exception:
         pass
-    return False
+    return None
+
+
+def check_manual_wake_trigger() -> bool:
+    """Non-blocking check if user pressed Enter in an attached terminal."""
+    return poll_terminal_trigger() is not None
 
 
 def ensure_alsa_mic_volume() -> None:
-    """Best-effort ALSA mixer volume un-mute and boost for USB card on Linux."""
-    if sys.platform == "win32" or not shutil.which("amixer"):
+    """Un-mutes and boosts USB / Boya mic gain in both ALSA and PipeWire/PulseAudio."""
+    if sys.platform == "win32":
         return
-    for card in (2, 1, 0, "Device", "Audio"):
-        try:
-            for ctrl in ("Mic", "Capture", "Internal Mic"):
+
+    if shutil.which("amixer"):
+        for card in (2, 1, 0, 3, "Device", "Audio", "PnP"):
+            for ctrl in ("Mic", "Capture", "Internal Mic", "Digital"):
+                try:
+                    subprocess.run(
+                        ["amixer", "-c", str(card), "sset", ctrl, "100%", "cap", "unmute"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                except Exception:
+                    pass
+            # Enable USB soundcard hardware Auto Gain Control if supported (crucial for Boya lapel mics)
+            try:
                 subprocess.run(
-                    ["amixer", "-c", str(card), "sset", ctrl, "100%", "unmute"],
+                    ["amixer", "-c", str(card), "sset", "Auto Gain Control", "on"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
+            except Exception:
+                pass
+
+    if shutil.which("pactl"):
+        try:
+            subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["pactl", "set-source-volume", "@DEFAULT_SOURCE@", "115%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, check=False)
+            for line in proc.stdout.splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and "usb" in parts[1].lower() and ".monitor" not in parts[1].lower():
+                    subprocess.run(["pactl", "set-source-mute", parts[1], "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    subprocess.run(["pactl", "set-source-volume", parts[1], "120%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    subprocess.run(["pactl", "set-default-source", parts[1]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             pass
 
 
 def find_usb_input_device(hint: str | int | None = None) -> int | str | None:
-    """Finds or auto-detects USB soundcard input device."""
+    """Finds or auto-detects USB soundcard / Boya mic input device by priority."""
     if hint is not None:
         try:
             return int(hint)
@@ -166,11 +268,17 @@ def find_usb_input_device(hint: str | int | None = None) -> int | str | None:
         return None
 
     devices = sd.query_devices()
-    for idx, dev in enumerate(devices):
-        if dev.get("max_input_channels", 0) > 0:
-            name = dev.get("name", "").lower()
-            if any(k in name for k in ("usb", "c-media", "sound card", "mic", "audio")):
-                return idx
+    # Priority groups: specific USB / Boya adapters first, generic mic keywords second
+    priority_groups = [
+        ("boya", "usb pnp", "c-media", "ab13x", "uac"),
+        ("usb", "sound card", "microphone", "mic", "audio"),
+    ]
+    for keywords in priority_groups:
+        for idx, dev in enumerate(devices):
+            if dev.get("max_input_channels", 0) > 0:
+                name = dev.get("name", "").lower()
+                if any(k in name for k in keywords):
+                    return idx
 
     default_in = sd.default.device[0]
     return default_in if default_in >= 0 else None
@@ -420,20 +528,69 @@ def transcribe_wav_vosk(wav_path: str, model_path: str = DEFAULT_MODEL) -> str:
 # High-Fidelity Speech Recording (Push-to-Talk with Adaptive Noise Floor)
 # ============================================================================
 
+def _preprocess_boya_audio(
+    raw_audio_16k: bytes,
+    baseline_rms: float,
+    max_agc_gain: float = 6.0,
+) -> bytes:
+    """
+    Cleans & boosts Boya/USB lapel mic audio before sending to Gemini or Vosk:
+      1. Removes USB DC offset.
+      2. Applies gentle ~85Hz high-pass filter to strip 50/60Hz electrical hum & table thumps.
+      3. Applies smart Auto-Gain Control (AGC) up to max_agc_gain when real speech is present,
+         targeting -4 dBFS peak with soft limiting so quiet voices sound crisp without clipping.
+    """
+    if np is None or not raw_audio_16k:
+        return raw_audio_16k
+
+    samples = np.frombuffer(raw_audio_16k, dtype=np.int16).astype(np.float64)
+    if len(samples) < 160:
+        return raw_audio_16k
+
+    # 1. Remove DC bias
+    samples = samples - np.mean(samples)
+
+    # 2. First-order high-pass filter (~85 Hz at 16 kHz -> alpha ≈ 0.967)
+    alpha = 0.967
+    hp = np.empty_like(samples)
+    hp[0] = 0.0
+    diffs = np.diff(samples, prepend=samples[0])
+    for i in range(1, len(samples)):
+        hp[i] = alpha * (hp[i - 1] + diffs[i])
+
+    # 3. Auto-Gain Normalization (only boost if peak stands clearly above noise floor)
+    peak_99 = float(np.percentile(np.abs(hp), 99))
+    rms_all = float(np.sqrt(np.mean(hp ** 2)))
+    if peak_99 > max(baseline_rms * 1.4, 180.0) and rms_all > 50.0:
+        target_peak = 21000.0  # ~ -3.8 dBFS headroom
+        gain = min(max_agc_gain, max(1.0, target_peak / max(peak_99, 1.0)))
+        hp = hp * gain
+
+    # Soft limiter near full scale to prevent harsh digital clipping
+    hp = 31000.0 * np.tanh(hp / 31000.0)
+    return np.clip(hp, -32767, 32767).astype(np.int16).tobytes()
+
+
 def record_speech_push_to_talk(
     device: int | str | None,
     out_wav: str = DEFAULT_QUERY_WAV,
     max_duration: float = 16.0,
-    silence_timeout: float = 2.0,
+    silence_timeout: float = 2.2,
     auto_stop_on_speech: bool = True,
+    mic_gain: float = 2.5,
 ) -> bool:
     """
-    Records speech from USB microphone with live VU meter.
-    Uses adaptive noise calibration to prevent USB background hiss from falsely
-    triggering early cutoff. Allows [Enter] to finish early.
+    High-sensitivity recorder tuned for Boya condenser/lapel microphones on USB sound cards:
+      - Discards initial 0.12s USB ADC open pop before calibrating ambient noise.
+      - Uses median RMS over 0.25s so transient clicks don't spike threshold.
+      - Retains pre-roll audio so first syllables are never clipped.
+      - Applies DC removal, 85Hz hum filtering, and smart Auto-Gain Control.
     """
     if sd is None:
         return False
+
+    # Allow brief acoustic decay after TTS stops so speaker tail isn't calibrated as room noise
+    time.sleep(0.18)
 
     dev_info = sd.query_devices(device, "input")
     hw_rate = int(dev_info.get("default_samplerate", 44100))
@@ -473,27 +630,43 @@ def record_speech_push_to_talk(
     last_sound_time = time.time()
     start_time = time.time()
     last_display_time = 0.0
+    no_speech_patience = min(8.5, max_duration)
+    baseline_noise_rms = 220.0
 
-    print("\n🔴 RECORDING... (Speak now in Hindi, English, or Hinglish)")
+    print("\n🔴 RECORDING (High-Sensitivity Boya Mode)... Speak naturally in Hindi/English")
     print("   👉 Tip: Press [Enter] anytime to finish speaking.\n")
 
     stream.start()
     try:
-        # Step 1: 0.15s ambient noise floor sampling
-        ambient_samples = []
-        init_t = time.time()
-        while time.time() - init_t < 0.15:
+        # Step 1a: Discard first 0.12s USB stream open transient
+        flush_t = time.time()
+        while time.time() - flush_t < 0.12:
             try:
-                ch = q.get(timeout=0.05)
-                recorded_frames.append(ch)
-                if audioop:
-                    ambient_samples.append(audioop.rms(ch, 2))
+                q.get(timeout=0.05)
             except queue.Empty:
                 pass
 
-        avg_noise_rms = (sum(ambient_samples) / max(1, len(ambient_samples))) if ambient_samples else 400
-        # Adaptive speech presence threshold (above background hiss)
-        speech_thresh_rms = max(int(avg_noise_rms * 2.2), 650)
+        # Step 1b: 0.25s median ambient noise calibration (keep frames as pre-roll)
+        ambient_samples = []
+        init_t = time.time()
+        while time.time() - init_t < 0.25:
+            try:
+                ch = q.get(timeout=0.06)
+                recorded_frames.append(ch)
+                ambient_samples.append(_compute_chunk_rms(ch))
+            except queue.Empty:
+                pass
+
+        if ambient_samples:
+            ambient_samples.sort()
+            baseline_noise_rms = float(ambient_samples[len(ambient_samples) // 2])
+        else:
+            baseline_noise_rms = 220.0
+
+        # Sensitive adaptive threshold scaled by mic_gain for soft/distant Boya pickup
+        sensitivity_factor = max(1.35, 2.0 - (max(1.0, mic_gain) - 1.0) * 0.15)
+        min_floor = max(160, int(340 / max(1.0, mic_gain * 0.65)))
+        speech_thresh_rms = max(int(baseline_noise_rms * sensitivity_factor), min_floor)
         thresh_db = 20 * math.log10(max(1, speech_thresh_rms) / 32768.0)
 
         while time.time() - start_time < max_duration:
@@ -502,25 +675,30 @@ def record_speech_push_to_talk(
                 print("\n⏹️  [Enter pressed — Finished recording]")
                 break
 
+            # Don't hang full 16s if user stayed silent
+            if not speech_started and (now - start_time) > no_speech_patience:
+                print("\n⏹️  [No speech detected within listen window]")
+                break
+
             try:
                 chunk = q.get(timeout=0.08)
             except queue.Empty:
                 continue
 
             recorded_frames.append(chunk)
-
-            if audioop:
-                rms = audioop.rms(chunk, 2)
-            else:
-                samples = np.frombuffer(chunk, dtype=np.int16).astype(float)
-                rms = int(np.sqrt(np.mean(samples**2))) if len(samples) > 0 else 0
+            rms = _compute_chunk_rms(chunk)
 
             norm_db = 20 * math.log10(max(1, rms) / 32768.0)
-            bars = max(0, min(8, int((norm_db + 50) / 5.0)))
+            bars = max(0, min(8, int((norm_db + 52) / 5.0)))
             meter = "█" * bars + "░" * (8 - bars)
 
             if rms > speech_thresh_rms:
-                speech_started = True
+                if not speech_started:
+                    speech_started = True
+                    # Keep ~0.4s pre-roll frames right before first detected speech
+                    preroll_chunks = max(5, len(recorded_frames) - 6)
+                    if len(recorded_frames) > 8:
+                        recorded_frames = recorded_frames[preroll_chunks:]
                 speech_duration += 0.08
                 last_sound_time = now
 
@@ -530,12 +708,12 @@ def record_speech_push_to_talk(
                     sil_elapsed = now - last_sound_time
                     status = f"Listening... [Sil: {sil_elapsed:0.1f}s]"
                 else:
-                    status = f"Waiting for your voice (Thresh: {thresh_db:0.0f}dB)..."
+                    status = f"Listening closely (Thresh: {thresh_db:0.0f}dB)..."
                 sys.stdout.write(f"\r🎤 [{meter} {norm_db:3.0f}dB] {status:<45}")
                 sys.stdout.flush()
 
-            # End of speech: require at least 0.4s speech and 2.0s silence
-            if auto_stop_on_speech and speech_started and speech_duration >= 0.4:
+            # End of speech: require at least 0.32s speech and silence_timeout pause
+            if auto_stop_on_speech and speech_started and speech_duration >= 0.32:
                 if now - last_sound_time > silence_timeout:
                     print("\n⏹️  [Speech finished]")
                     break
@@ -551,13 +729,16 @@ def record_speech_push_to_talk(
     # Resample to 16000 Hz mono PCM
     if rec_rate != 16000:
         if audioop:
-            final_audio, _ = audioop.ratecv(raw_audio, 2, 1, rec_rate, 16000, None)
+            resampled_audio, _ = audioop.ratecv(raw_audio, 2, 1, rec_rate, 16000, None)
         else:
             samples = np.frombuffer(raw_audio, dtype=np.int16)
             out_len = int(len(samples) * 16000 / rec_rate)
-            final_audio = np.interp(np.linspace(0, len(samples) - 1, out_len), np.arange(len(samples)), samples).astype(np.int16).tobytes()
+            resampled_audio = np.interp(np.linspace(0, len(samples) - 1, out_len), np.arange(len(samples)), samples).astype(np.int16).tobytes()
     else:
-        final_audio = raw_audio
+        resampled_audio = raw_audio
+
+    # Apply Boya DSP cleanup + Auto-Gain boost
+    final_audio = _preprocess_boya_audio(resampled_audio, baseline_rms=baseline_noise_rms, max_agc_gain=6.0)
 
     with wave.open(out_wav, "wb") as wf:
         wf.setnchannels(1)
@@ -592,8 +773,36 @@ class AiraChatBot:
         self.openai_key = openai_key or os.environ.get("OPENAI_API_KEY")
         self.api_client = api_client
         self.max_history_turns = max_history_turns
+        self._preferred_model: Optional[str] = None
         # History is strictly alternating: [{"role": "user", ...}, {"role": "model", ...}]
         self.history: list[dict] = []
+
+    def _call_gemini(self, payload: dict, timeout: float = 10.0) -> Optional[str]:
+        """Executes a Gemini generateContent call, prioritizing fast live models and caching the winner."""
+        if not self.gemini_key:
+            return None
+        models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+        if self._preferred_model and self._preferred_model in models:
+            models.remove(self._preferred_model)
+            models.insert(0, self._preferred_model)
+
+        body_bytes = json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        for mod in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={self.gemini_key}"
+            req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    cands = data.get("candidates", [])
+                    if cands:
+                        parts = cands[0].get("content", {}).get("parts", [])
+                        if parts:
+                            self._preferred_model = mod
+                            return parts[0].get("text", "").strip()
+            except Exception:
+                continue
+        return None
 
     def reset_history(self) -> None:
         """Clears conversation context."""
@@ -641,12 +850,13 @@ class AiraChatBot:
             audio_b64 = base64.b64encode(f.read()).decode("utf-8")
 
         prompt = (
-            "Listen carefully to the audio clip. The speaker is an elder speaking in Hindi, Indian English, or mixed Hinglish.\n"
+            "Listen very carefully to this audio clip recorded on a quiet Boya lapel/tabletop microphone. "
+            "The speaker is an Indian elder speaking in Hindi, Indian English, or mixed Hinglish (even softly).\n"
             "Task: Transcribe exactly what the speaker said verbatim.\n"
             "Rules:\n"
-            "- If speech is present, return ONLY the transcription text.\n"
-            "- If the audio is silent, background hum, or unintelligible noise, return exactly: [UNCLEAR].\n"
-            "- Do not add any preface, preamble, or punctuation explanation."
+            "- Even if the voice is soft or slightly distant, transcribe every recognizable Hindi/English word accurately.\n"
+            "- Return ONLY the transcription text.\n"
+            "- Only if the clip is completely silent, pure static, or has zero speech, return exactly: [UNCLEAR]."
         )
 
         payload = {
@@ -659,29 +869,13 @@ class AiraChatBot:
                     ],
                 }
             ],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 100},
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 120},
         }
 
-        body_bytes = json.dumps(payload).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
-
-        for mod in ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.5-flash"]:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={self.gemini_key}"
-            req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
-            try:
-                with urllib.request.urlopen(req, timeout=6.0) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    cands = data.get("candidates", [])
-                    if cands:
-                        parts = cands[0].get("content", {}).get("parts", [])
-                        if parts:
-                            res = parts[0].get("text", "").strip()
-                            if "[unclear]" in res.lower() or not res:
-                                return ""
-                            return res
-            except Exception:
-                continue
-        return ""
+        res = self._call_gemini(payload, timeout=10.0)
+        if not res or "[unclear]" in res.lower():
+            return ""
+        return res
 
     def reply_audio(self, wav_path: str) -> Tuple[str, str]:
         """
@@ -781,28 +975,15 @@ class AiraChatBot:
                 "contents": contents,
                 "generationConfig": {"temperature": 0.7, "maxOutputTokens": 200},
             }
-            body_bytes = json.dumps(payload).encode("utf-8")
-            headers = {"Content-Type": "application/json"}
-
-            for mod in ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.5-flash"]:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={self.gemini_key}"
-                req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
-                try:
-                    with urllib.request.urlopen(req, timeout=6.0) as resp:
-                        data = json.loads(resp.read().decode("utf-8"))
-                        cands = data.get("candidates", [])
-                        if cands:
-                            parts = cands[0].get("content", {}).get("parts", [])
-                            if parts:
-                                clean_reply = clean_text_for_tts(parts[0].get("text", "").strip())
-                                # Maintain strict alternating history
-                                self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-                                self.history.append({"role": "model", "parts": [{"text": clean_reply}]})
-                                if len(self.history) > self.max_history_turns * 2:
-                                    self.history = self.history[-self.max_history_turns * 2 :]
-                                return clean_reply
-                except Exception:
-                    continue
+            raw_reply = self._call_gemini(payload, timeout=10.0)
+            if raw_reply:
+                clean_reply = clean_text_for_tts(raw_reply)
+                # Maintain strict alternating history
+                self.history.append({"role": "user", "parts": [{"text": q_clean}]})
+                self.history.append({"role": "model", "parts": [{"text": clean_reply}]})
+                if len(self.history) > self.max_history_turns * 2:
+                    self.history = self.history[-self.max_history_turns * 2 :]
+                return clean_reply
 
         # Offline fallback
         local_reply = handle_local_intent(q_clean, self.api_client)
@@ -832,12 +1013,14 @@ class MedicineAlarmDaemon:
         input_dev: int | str | None,
         voice: str = DEFAULT_VOICE,
         sink: str | None = None,
+        mic_gain: float = DEFAULT_MIC_GAIN,
     ) -> None:
         self.api_client = api_client
         self.bot = bot
         self.input_dev = input_dev
         self.voice = voice
         self.sink = sink
+        self.mic_gain = mic_gain
         self.running = False
         self.last_reminded: Dict[str, float] = {}  # dose_id -> timestamp
         self.thread: Optional[threading.Thread] = None
@@ -911,7 +1094,7 @@ class MedicineAlarmDaemon:
             time.sleep(20)
 
     def _trigger_medicine_alarm(self, dose: Dict[str, Any], elder_name: str, is_reprompt: bool) -> None:
-        """Executes the 3-in-1 alarm & confirmation interaction."""
+        """Executes the 3-in-1 alarm & confirmation interaction under exclusive mic lock."""
         med_name = dose.get("medicine_name", "दवा")
         strength = dose.get("strength", "")
         time_display = dose.get("scheduled_time", "")[:5]
@@ -923,54 +1106,296 @@ class MedicineAlarmDaemon:
         print(f"   Patient: {elder_name} | Instructions: {instr or 'None'}")
         print("=" * 62)
 
-        # 1. Play gentle audio chime
-        generate_and_play_alarm_chime(sink=self.sink)
+        _alarm_mic_requested.set()
+        try:
+            with _mic_lock:
+                # 1. Play gentle audio chime
+                generate_and_play_alarm_chime(sink=self.sink)
 
-        # 2. Voice announcement over Mivi Play
-        if is_reprompt:
-            reminder_text = (
-                f"नमस्ते {elder_name}, एक ज़रूरी याददिहानी: क्या आपने अपनी {time_display} बजे की दवा '{med_name}' ले ली है? "
-                "कृपया समय पर दवा ज़रूर ले लीजिए।"
-            )
-        else:
-            instr_phrase = f" इसे {instr}।" if instr else ""
-            reminder_text = (
-                f"नमस्ते {elder_name}! आपकी {time_display} बजे की दवा '{med_name} {strength}' का समय हो गया है।{instr_phrase} "
-                "क्या आपने दवा ले ली है?"
-            )
+                # 2. Voice announcement over Mivi Play
+                if is_reprompt:
+                    reminder_text = (
+                        f"नमस्ते {elder_name}, एक ज़रूरी याददिहानी: क्या आपने अपनी {time_display} बजे की दवा '{med_name}' ले ली है? "
+                        "कृपया समय पर दवा ज़रूर ले लीजिए।"
+                    )
+                else:
+                    instr_phrase = f" इसे {instr}।" if instr else ""
+                    reminder_text = (
+                        f"नमस्ते {elder_name}! आपकी {time_display} बजे की दवा '{med_name} {strength}' का समय हो गया है।{instr_phrase} "
+                        "क्या आपने दवा ले ली है?"
+                    )
 
-        print(f"\n🗣️  AIRA Reminder: \"{reminder_text}\"")
-        speak_aira(reminder_text, voice=self.voice, sink=self.sink)
+                print(f"\n🗣️  AIRA Reminder: \"{reminder_text}\"")
+                speak_aira(reminder_text, voice=self.voice, sink=self.sink)
 
-        # 3. Automatically open mic for 7 seconds to hear confirmation
-        print("\n👂 Listening for your confirmation ('हाँ ले ली' / 'Yes')... (Speak now)")
-        confirmed = False
-        tmp_confirm_wav = "/tmp/aira_confirm.wav"
-        rec_ok = record_speech_push_to_talk(
-            self.input_dev,
-            out_wav=tmp_confirm_wav,
-            max_duration=7.0,
-            silence_timeout=1.8,
-        )
+                # 3. Automatically open mic for 7 seconds to hear confirmation
+                print("\n👂 Listening for your confirmation ('हाँ ले ली' / 'Yes')... (Speak now)")
+                confirmed = False
+                tmp_confirm_wav = (
+                    "/tmp/aira_confirm.wav"
+                    if sys.platform != "win32"
+                    else os.path.join(os.environ.get("TEMP", "."), "aira_confirm.wav")
+                )
+                rec_ok = record_speech_push_to_talk(
+                    self.input_dev,
+                    out_wav=tmp_confirm_wav,
+                    max_duration=7.0,
+                    silence_timeout=1.8,
+                    mic_gain=self.mic_gain,
+                )
 
-        if rec_ok:
-            transcript, _ = self.bot.reply_audio(tmp_confirm_wav)
-            print(f"👤 You said: \"{transcript}\"")
-            t_low = transcript.lower()
-            if any(w in t_low for w in ("le li", "kha li", "yes", "took", "taken", "done", "हाँ", "ले ली", "खा ली", "पी ली", "हो गई", "yes i took")):
-                confirmed = True
+                if rec_ok:
+                    transcript, _ = self.bot.reply_audio(tmp_confirm_wav)
+                    print(f"👤 You said: \"{transcript}\"")
+                    t_low = transcript.lower()
+                    if any(w in t_low for w in ("le li", "kha li", "yes", "took", "taken", "done", "हाँ", "ले ली", "खा ली", "पी ली", "हो गई", "yes i took")):
+                        confirmed = True
 
-        if confirmed:
-            self.api_client.mark_dose_taken(dose_id)
-            ack_text = f"बहुत बढ़िया {elder_name}! मैंने ऐप में दर्ज़ कर दिया है कि आपने {med_name} ले ली है। अपना ख्याल रखिएगा!"
-            print(f"\n🌸 AIRA: \"{ack_text}\"\n")
-            speak_aira(ack_text, voice=self.voice, sink=self.sink)
-        else:
-            print(f"\nℹ️  Dose not confirmed yet. Will re-prompt in 5 minutes, or press [Enter] to confirm anytime.\n")
+                if confirmed:
+                    self.api_client.mark_dose_taken(dose_id)
+                    ack_text = f"बहुत बढ़िया {elder_name}! मैंने ऐप में दर्ज़ कर दिया है कि आपने {med_name} ले ली है। अपना ख्याल रखिएगा!"
+                    print(f"\n🌸 AIRA: \"{ack_text}\"\n")
+                    speak_aira(ack_text, voice=self.voice, sink=self.sink)
+                else:
+                    print("\nℹ️  Dose not confirmed yet. Will re-prompt in 5 minutes, or say 'Hey Aira' / press [Enter] anytime.\n")
+        finally:
+            _alarm_mic_requested.clear()
 
 
 # ============================================================================
-# Main Interaction Loop (Push-to-Talk / Full Webapp Sync)
+# Clean 16kHz Mic Stream + Hybrid Wake-Word / Push-to-Talk Wait Loop
+# ============================================================================
+
+def _apply_pcm_gain(pcm_bytes: bytes, gain: float = 1.0) -> bytes:
+    """Applies DC bias removal and clean software preamp boost to 16kHz int16 mono PCM."""
+    if not pcm_bytes or np is None or abs(gain - 1.0) < 0.05:
+        return pcm_bytes
+    arr = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32)
+    if len(arr) == 0:
+        return pcm_bytes
+    arr = (arr - float(np.mean(arr))) * gain
+    return np.clip(arr, -32767.0, 32767.0).astype(np.int16).tobytes()
+
+
+def create_clean_mic_stream(device: int | str | None, audio_q: queue.Queue[bytes], gain: float = DEFAULT_MIC_GAIN):
+    """
+    Creates a clean 16kHz mono int16 input stream for Vosk wake-word detection.
+    Auto-detects USB soundcard sample rate, resamples cleanly without clicks,
+    and applies software preamp gain tuned for Boya lapel/tabletop mics.
+    """
+    dev_info = sd.query_devices(device, "input")
+    hw_rate = int(dev_info.get("default_samplerate", 44100))
+
+    candidates = list(dict.fromkeys([hw_rate, 48000, 44100, 16000]))
+    supported_rate = hw_rate
+    for cand in candidates:
+        try:
+            sd.check_input_settings(device=device, channels=1, dtype="int16", samplerate=cand)
+            supported_rate = cand
+            break
+        except Exception:
+            continue
+
+    if supported_rate == 16000:
+        try:
+            def raw_cb(indata, frames, time_info, status):
+                audio_q.put(_apply_pcm_gain(bytes(indata), gain))
+
+            stream = sd.RawInputStream(
+                samplerate=16000,
+                blocksize=4000,
+                device=device,
+                dtype="int16",
+                channels=1,
+                callback=raw_cb,
+            )
+            return stream, f"16000 Hz (Native ALSA, {gain:.1f}x Boya Gain)"
+        except Exception:
+            pass
+
+    if supported_rate == 48000:
+        try:
+            def cb_48k(indata, frames, time_info, status):
+                mono = indata[:, 0] if indata.ndim > 1 else indata
+                dec = (mono[0::3].astype(np.int32) + mono[1::3].astype(np.int32) + mono[2::3].astype(np.int32)) // 3
+                audio_q.put(_apply_pcm_gain(dec.astype(np.int16).tobytes(), gain))
+
+            stream = sd.InputStream(
+                samplerate=48000,
+                blocksize=4800,
+                device=device,
+                dtype="int16",
+                channels=1,
+                callback=cb_48k,
+            )
+            return stream, f"48000 Hz (3:1 Decimation to 16kHz, {gain:.1f}x Boya Gain)"
+        except Exception:
+            pass
+
+    if audioop is not None:
+        state = None
+
+        def cb_audioop(indata, frames, time_info, status):
+            nonlocal state
+            raw_bytes = indata.tobytes() if isinstance(indata, np.ndarray) else bytes(indata)
+            resampled, state = audioop.ratecv(raw_bytes, 2, 1, supported_rate, 16000, state)
+            audio_q.put(_apply_pcm_gain(resampled, gain))
+
+        stream = sd.InputStream(
+            samplerate=supported_rate,
+            blocksize=int(supported_rate * 0.1),
+            device=device,
+            dtype="int16",
+            channels=1,
+            callback=cb_audioop,
+        )
+        return stream, f"{supported_rate} Hz (Continuous C-Resample to 16kHz, {gain:.1f}x Boya Gain)"
+
+    phase_acc = 0.0
+    step = supported_rate / 16000.0
+
+    def cb_phase(indata, frames, time_info, status):
+        nonlocal phase_acc
+        mono = indata[:, 0] if indata.ndim > 1 else indata
+        in_len = len(mono)
+        indices = []
+        curr = phase_acc
+        while curr < in_len:
+            indices.append(curr)
+            curr += step
+        phase_acc = curr - in_len
+        if indices:
+            resampled = np.interp(np.array(indices), np.arange(in_len), mono)
+            audio_q.put(_apply_pcm_gain(resampled.astype(np.int16).tobytes(), gain))
+
+    stream = sd.InputStream(
+        samplerate=supported_rate,
+        blocksize=int(supported_rate * 0.1),
+        device=device,
+        dtype="int16",
+        channels=1,
+        callback=cb_phase,
+    )
+    return stream, f"{supported_rate} Hz (Phase-Preserving to 16kHz, {gain:.1f}x Boya Gain)"
+
+
+def _compute_chunk_rms(data: bytes) -> int:
+    if audioop is not None:
+        return audioop.rms(data, 2)
+    samples = np.frombuffer(data, dtype=np.int16).astype(float)
+    return int(np.sqrt(np.mean(samples**2))) if len(samples) > 0 else 0
+
+
+def _wait_for_interaction(
+    input_dev: int | str | None,
+    vosk_model: Any | None,
+    has_tty: bool,
+    mic_gain: float = DEFAULT_MIC_GAIN,
+) -> Tuple[str, str]:
+    """
+    Waits simultaneously for:
+      1. Hands-free Vosk wake word ('Hey Aira' / 'नमस्ते' / 'सुनो') when vosk_model is loaded
+      2. Touchscreen button signal (/tmp/aira_touch_wake) from aira_screen.py
+      3. [Enter] or typed question when an interactive terminal is attached
+    Yields the microphone immediately whenever MedicineAlarmDaemon requests it.
+    """
+    while True:
+        # Let medicine alarm daemon use mic exclusively if active
+        if _alarm_mic_requested.is_set():
+            time.sleep(0.25)
+            continue
+
+        if vosk_model is None or KaldiRecognizer is None:
+            # No Vosk model: poll non-blockingly for touchscreen wake & optional TTY input
+            if consume_touch_wake():
+                return ("voice_wake", "Touchscreen button")
+            term = poll_terminal_trigger()
+            if term is not None:
+                if term.lower() in ("exit", "quit", "q"):
+                    return ("exit", "")
+                return ("text", term) if term else ("voice_wake", "Enter key")
+            time.sleep(0.1)
+            continue
+
+        audio_q: queue.Queue[bytes] = queue.Queue()
+        with _mic_lock:
+            if _alarm_mic_requested.is_set():
+                continue
+
+            recognizer = KaldiRecognizer(vosk_model, TARGET_RATE)
+            stream, _ = create_clean_mic_stream(input_dev, audio_q, gain=mic_gain)
+            if has_tty:
+                print("\n👂 Listening for 'Hey Aira' (or press [ENTER] / tap '🎤 बोलें')...")
+            else:
+                print("\n👂 [Auto-Boot] Listening hands-free for 'Hey Aira' / 'नमस्ते' (or tap '🎤 बोलें')...")
+
+            stream.start()
+            try:
+                last_display = 0.0
+                last_heard = ""
+                while True:
+                    if _alarm_mic_requested.is_set():
+                        # Yield mic cleanly for MedicineAlarmDaemon
+                        break
+
+                    if consume_touch_wake():
+                        print("\n🎯 [Touchscreen Wake Triggered]")
+                        return ("voice_wake", "Touchscreen button")
+
+                    term = poll_terminal_trigger()
+                    if term is not None:
+                        if term.lower() in ("exit", "quit", "q"):
+                            return ("exit", "")
+                        if term:
+                            print()
+                            return ("text", term)
+                        print("\n🎯 [Manual Wake via Enter key]")
+                        return ("voice_wake", "Enter key")
+
+                    try:
+                        data = audio_q.get(timeout=0.08)
+                    except queue.Empty:
+                        continue
+
+                    rms = _compute_chunk_rms(data)
+                    norm_db = 20 * math.log10(max(1, rms) / 32768.0)
+                    bars = max(0, min(8, int((norm_db + 50) / 5.0)))
+                    meter = "█" * bars + "░" * (8 - bars)
+
+                    if recognizer.AcceptWaveform(data):
+                        res = json.loads(recognizer.Result())
+                        heard_text = res.get("text", "").strip()
+                        if heard_text:
+                            last_heard = heard_text
+                            if heard_wake_word(heard_text):
+                                print(f"\n🎯 [Wake Word Detected]: '{heard_text}'")
+                                return ("voice_wake", f"Wake word '{heard_text}'")
+                    else:
+                        partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
+                        if partial:
+                            last_heard = partial
+                            if heard_wake_word(partial):
+                                print(f"\n🎯 [Wake Word Detected]: '{partial}'")
+                                return ("voice_wake", f"Wake word '{partial}'")
+
+                    now = time.time()
+                    if has_tty and now - last_display > 0.12:
+                        last_display = now
+                        disp = f"Hearing: '{last_heard}'" if last_heard else "Say 'Hey Aira' / [Enter]"
+                        if len(disp) > 38:
+                            disp = disp[:35] + "..."
+                        sys.stdout.write(f"\r👂 [{meter} {norm_db:3.0f}dB] {disp:<40}")
+                        sys.stdout.flush()
+            finally:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+
+
+# ============================================================================
+# Main Interaction Loop (Hybrid Wake-Word + Push-to-Talk / Full Webapp Sync)
 # ============================================================================
 
 def run_chat_loop(
@@ -983,19 +1408,39 @@ def run_chat_loop(
     api_url: str | None = None,
     access_code: str | None = None,
     pin: str | None = None,
+    wake_word: bool = True,
+    wait_network: bool = False,
+    wait_timeout: int = 90,
+    mic_gain: float = DEFAULT_MIC_GAIN,
 ) -> None:
-    """Full-scale AIRA Companion synced with FastAPI Webapp."""
+    """Full-scale AIRA Companion synced with FastAPI Webapp (auto-boot & hybrid wake ready)."""
     if sd is None or np is None:
         print("Required packages: sounddevice, numpy. Run: pip install sounddevice numpy", file=sys.stderr)
         return
 
+    has_tty = bool(sys.stdin and sys.stdin.isatty())
+
+    # Step 0: Wait for Wi-Fi / Internet & wake Render backend on boot if requested
+    target_api = api_url or os.environ.get("AIRA_API_URL") or DEFAULT_API_URL
+    if wait_network:
+        wait_for_internet_and_backend(target_api, max_wait_sec=wait_timeout)
+
+    # Ensure Mivi Play Bluetooth speaker & USB mic ALSA volume are ready
+    if auto_connect_speaker and not sink:
+        try:
+            detected_sink = auto_connect_speaker()
+            if detected_sink:
+                sink = detected_sink
+        except Exception:
+            pass
     ensure_alsa_mic_volume()
+
     input_dev = find_usb_input_device(device_hint)
     dev_info = sd.query_devices(input_dev, "input")
     dev_name = dev_info.get("name", "Default")
 
     # Step 1: Connect & Sync with Webapp API
-    client = get_api_client(base_url=api_url, access_code=access_code, pin=pin)
+    client = get_api_client(base_url=target_api, access_code=access_code, pin=pin)
     print("\n⏳ Connecting to AIRA Webapp Backend...")
     synced = client.sync_all()
 
@@ -1006,16 +1451,32 @@ def run_chat_loop(
 
     bot = AiraChatBot(gemini_key=gemini_key, openai_key=openai_key, api_client=client)
 
+    # Load Vosk model for hands-free 'Hey Aira' wake word if requested & installed
+    vosk_model = None
+    if wake_word and Model is not None and KaldiRecognizer is not None and model_path and os.path.isdir(model_path):
+        try:
+            print(f"⏳ Loading Vosk wake-word model from {model_path}...")
+            vosk_model = Model(model_path)
+        except Exception as e:
+            print(f"⚠️ Could not load Vosk model ({e}); falling back to Enter/Touchscreen trigger.")
+
+    if vosk_model is not None:
+        interaction_desc = "Hands-free 'Hey Aira' + [ENTER] Key + 3.5\" Touch + Alarms"
+    elif has_tty:
+        interaction_desc = "Push-to-Talk [ENTER] Key + 3.5\" Touch + Automated Alarms"
+    else:
+        interaction_desc = "3.5\" Touch Wake + Automated Medicine Alarms (No Vosk model found)"
+
     print("\n" + "=" * 68)
     print("🌸 AIRA Professional Voice Companion & Webapp Hardware Node")
-    print(f"   Input Mic    : [{input_dev}] {dev_name}")
+    print(f"   Input Mic    : [{input_dev}] {dev_name} (Gain: {mic_gain:.1f}x Boya Boost)")
     print(f"   Output TTS   : Voice '{voice}' (hi-IN-SwaraNeural on Mivi Play)")
     print(f"   AI Engine    : {bot.get_engine_name()}")
     print(f"   Webapp Sync  : {'🟢 Connected' if synced else '🟠 Offline Cache'} ({client.base_url})")
     print(f"   Elder Profile: {elder_name} (Code: {client.access_code})")
     print(f"   Medicines    : {med_count} scheduled doses today")
     print(f"   Doctor       : {doc_str}")
-    print("   Interaction  : Push-to-Talk via [ENTER] key + Automated Medicine Alarms")
+    print(f"   Interaction  : {interaction_desc}")
     print("=" * 68 + "\n")
 
     # Step 2: Start background medicine alarm daemon
@@ -1025,6 +1486,7 @@ def run_chat_loop(
         input_dev=input_dev,
         voice=voice,
         sink=sink,
+        mic_gain=mic_gain,
     )
     alarm_daemon.start()
 
@@ -1035,26 +1497,35 @@ def run_chat_loop(
 
     while True:
         try:
-            print("\n👉 Press [ENTER] to speak (or type your question & press Enter)...")
-            cmd = input().strip()
-            if cmd.lower() in ("exit", "quit", "q"):
+            if vosk_model is None and has_tty:
+                print("\n👉 Press [ENTER] to speak (or type question & press Enter, or tap '🎤 बोलें')...")
+
+            action, payload = _wait_for_interaction(input_dev, vosk_model, has_tty, mic_gain=mic_gain)
+
+            if action == "exit":
                 alarm_daemon.stop()
                 farewell = f"नमस्ते {elder_name}! अपना ख्याल रखिएगा, आपका दिन मंगलमय हो।"
                 print(f"🌸 AIRA: \"{farewell}\"")
                 speak_aira(farewell, voice=voice, sink=sink)
                 break
 
-            # If user typed text directly, answer directly!
-            if cmd:
-                print(f"👤 You : \"{cmd}\"")
+            if action == "text":
+                print(f"👤 You : \"{payload}\"")
                 print("⏳ Thinking...")
-                reply = bot.reply_text(cmd)
+                reply = bot.reply_text(payload)
                 print(f"🌸 AIRA: \"{reply}\"\n")
                 speak_aira(reply, voice=voice, sink=sink)
                 continue
 
-            # Otherwise, record speech from AUX microphone
-            recorded = record_speech_push_to_talk(input_dev, out_wav=DEFAULT_QUERY_WAV)
+            # action == "voice_wake": speak short ack if woken hands-free, then record query
+            with _mic_lock:
+                if payload.startswith("Wake word") or payload == "Touchscreen button":
+                    ack_prompt = "हाँ जी, बताइए?" if voice in ("swara", "priyamvada", "espeak-hi") else "Yes, I'm listening!"
+                    print(f"🗣️  AIRA: \"{ack_prompt}\"")
+                    speak_aira(ack_prompt, voice=voice, sink=sink)
+
+                recorded = record_speech_push_to_talk(input_dev, out_wav=DEFAULT_QUERY_WAV, mic_gain=mic_gain)
+
             if not recorded:
                 notify = "माफ़ कीजिए, मुझे आपकी आवाज़ सुनाई नहीं दी। कृपया थोड़ा नज़दीक आकर दोबारा बोलिए।"
                 print(f"\n🌸 AIRA: \"{notify}\"")
@@ -1067,11 +1538,15 @@ def run_chat_loop(
             print(f"👤 You : \"{transcript}\"")
             print(f"🌸 AIRA: \"{reply}\"\n")
             speak_aira(reply, voice=voice, sink=sink)
+            time.sleep(0.3)
 
         except KeyboardInterrupt:
             alarm_daemon.stop()
             print("\n🛑 Stopped by user.")
             break
+        except Exception as err:
+            print(f"⚠️ [Loop Error]: {err}", file=sys.stderr)
+            time.sleep(1.0)
 
 
 def run_terminal_chat(
@@ -1116,18 +1591,25 @@ def run_terminal_chat(
 
 
 def main() -> None:
+    load_aira_env()
     parser = argparse.ArgumentParser(description="AIRA Professional Voice Companion & Webapp Node")
     parser.add_argument("mode", nargs="?", default="voice", choices=["voice", "chat", "terminal"], help="Mode (default: voice)")
-    parser.add_argument("--device", "-d", help="Microphone device index or name (e.g. 'USB' or 1)")
-    parser.add_argument("--sink", "-s", help="PulseAudio/PipeWire sink name or index")
-    parser.add_argument("--model", "-m", default=DEFAULT_MODEL, help="Path to Vosk speech model")
-    parser.add_argument("--voice", "-v", default=DEFAULT_VOICE, choices=["swara", "neerja", "priyamvada", "espeak-hi", "espeak-en"], help="Voice profile")
+    parser.add_argument("--device", "-d", default=os.environ.get("AIRA_MIC_DEVICE"), help="Microphone device index or name (e.g. 'USB' or 1)")
+    parser.add_argument("--sink", "-s", default=os.environ.get("AIRA_AUDIO_SINK"), help="PulseAudio/PipeWire sink name or index")
+    parser.add_argument("--model", "-m", default=get_best_vosk_model_path(), help="Path to Vosk speech model")
+    parser.add_argument("--voice", "-v", default=os.environ.get("AIRA_VOICE") or DEFAULT_VOICE, choices=["swara", "neerja", "priyamvada", "espeak-hi", "espeak-en"], help="Voice profile")
     parser.add_argument("--gemini-key", default=os.environ.get("GEMINI_API_KEY"), help="Google Gemini API key")
     parser.add_argument("--openai-key", default=os.environ.get("OPENAI_API_KEY"), help="OpenAI API key")
-    parser.add_argument("--api-url", default=os.environ.get("AIRA_API_URL") or "http://localhost:8000", help="AIRA FastAPI backend URL")
+    parser.add_argument("--api-url", default=os.environ.get("AIRA_API_URL") or DEFAULT_API_URL, help="AIRA FastAPI backend URL")
     parser.add_argument("--access-code", default=os.environ.get("AIRA_ACCESS_CODE") or "AIRA-7K3Q", help="Elder access code")
     parser.add_argument("--pin", default=os.environ.get("AIRA_PIN") or "1234", help="Elder 4-digit PIN")
     parser.add_argument("--text-mode", action="store_true", help="Run interactive terminal text chat")
+    parser.add_argument("--wake-word", dest="wake_word", action="store_true", default=True, help="Enable hands-free 'Hey Aira' wake word + [Enter] hybrid mode (default)")
+    parser.add_argument("--push-to-talk", dest="wake_word", action="store_false", help="Disable passive wake word and use [Enter]/touch trigger only")
+    parser.add_argument("--wait-network", action="store_true", help="Wait for internet and wake backend API before greeting")
+    parser.add_argument("--wait-timeout", type=int, default=90, help="Max seconds to wait for network/backend on boot (default: 90)")
+    parser.add_argument("--mic-gain", type=float, default=DEFAULT_MIC_GAIN, help="Software mic preamp gain for quiet Boya mics (default: 2.5)")
+    parser.add_argument("--auto-boot", action="store_true", help="Boot mode: waits for network/Render backend and enables hands-free wake word")
 
     args = parser.parse_args()
 
@@ -1151,6 +1633,10 @@ def main() -> None:
             api_url=args.api_url,
             access_code=args.access_code,
             pin=args.pin,
+            wake_word=args.wake_word or args.auto_boot,
+            wait_network=args.wait_network or args.auto_boot,
+            wait_timeout=args.wait_timeout,
+            mic_gain=args.mic_gain,
         )
 
 

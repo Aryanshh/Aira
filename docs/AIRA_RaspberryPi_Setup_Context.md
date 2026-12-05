@@ -123,7 +123,11 @@ alsamixer -c <card>             # F4 = Capture; press M to unmute; set about 60-
 | File | Purpose |
 |---|---|
 | `setup_pi.sh` | One-time installer: packages, venv, Vosk model, copies the test script into `~/aira` |
-| `aira_audio_test.py` | Test tool with four commands: `devices`, `speaker`, `mic`, `listen` |
+| `setup_autostart_pi.sh` | One-command boot installer (`aira-chat.service` + 3.5" screen autostart + `device/.env`) |
+| `aira_boot.sh` | Boot launcher waiting for PipeWire, Mivi Play speaker, Wi-Fi, and Render API |
+| `aira_chat.py` | Hybrid wake-word ('Hey Aira') + [Enter] + touchscreen voice companion & alarm daemon |
+| `aira_screen.py` | Native 480x320 Tkinter UI for 3.5" Raspberry Pi touchscreen |
+| `aira_audio_test.py` | Test tool with commands: `devices`, `speaker`, `mic`, `listen`, `chat` |
 | `aira_tts.py` | Multi-voice synthesizer for Female English, Hindi, and Hinglish |
 
 Run (inside the venv):
