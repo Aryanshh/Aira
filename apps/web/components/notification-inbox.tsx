@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertCircle, Bell, Check, CheckCheck, Clock, ExternalLink, X } from "lucide-react";
+import { useLiveSync } from "@/lib/use-live-sync";
 
 interface NotificationItem {
   id: string;
@@ -42,9 +43,12 @@ export function NotificationInbox() {
 
   React.useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 15000);
-    return () => clearInterval(interval);
   }, [fetchNotifications]);
+
+  useLiveSync(fetchNotifications, {
+    eventTypes: ["sos_updated", "dose_updated", "medicine_updated", "profile_updated", "team_updated"],
+    intervalMs: 5000,
+  });
 
   // Close dropdown on outside click
   React.useEffect(() => {

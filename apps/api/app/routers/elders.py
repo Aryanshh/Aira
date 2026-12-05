@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ForbiddenError
 from app.core.db import get_db
+from app.core.events import publish_sync_event
 from app.models.user import User
 from app.routers.deps import CurrentActor, get_current_actor, get_current_user
 from app.schemas.elder import (
@@ -69,6 +70,8 @@ async def update_current_elder_preferences(
     if payload.preferred_name is not None:
         elder.preferred_name = payload.preferred_name.strip()
     await db.flush()
+    await db.commit()
+    publish_sync_event("profile_updated", elder.id)
     return ElderResponse(
         id=elder.id,
         full_name=elder.full_name,
@@ -106,6 +109,8 @@ async def create_elder_profile(
     """Create an elder profile and generate initial credentials shown ONCE (ELD-1, AUTH-4)."""
     service = ElderService(db)
     elder, access_code, pin, qr_url = await service.create_elder(current_user, payload)
+    await db.commit()
+    publish_sync_event("profile_updated", elder.id)
     return ElderCredentialsResponse(
         elder_id=elder.id,
         access_code=access_code,
@@ -135,7 +140,10 @@ async def update_elder_profile(
 ) -> ElderResponse:
     """Update elder profile settings (ELD-1). Caregiver or Owner only."""
     service = ElderService(db)
-    return await service.update_elder(elder_id, current_user, payload)
+    res = await service.update_elder(elder_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("profile_updated", elder_id)
+    return res
 
 
 @router.post("/elders/{elder_id}/archive", status_code=status.HTTP_200_OK)
@@ -147,6 +155,8 @@ async def archive_elder_profile(
     """Archive an elder profile (ELD-4). Owner only."""
     service = ElderService(db)
     await service.archive_elder(elder_id, current_user)
+    await db.commit()
+    publish_sync_event("profile_updated", elder_id)
     return {"message": "Elder profile archived successfully."}
 
 
@@ -255,6 +265,8 @@ async def update_team_member(
     """Update care team member roles or permissions (ELD-3). Owner only."""
     service = ElderService(db)
     await service.update_team_member(elder_id, user_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("team_updated", elder_id)
     return {"message": "Team member updated successfully."}
 
 
@@ -268,4 +280,6 @@ async def remove_team_member(
     """Remove a member from the care team. The last owner cannot be removed (ELD-3). Owner only."""
     service = ElderService(db)
     await service.remove_team_member(elder_id, user_id, current_user)
+    await db.commit()
+    publish_sync_event("team_updated", elder_id)
     return {"message": "Team member removed."}

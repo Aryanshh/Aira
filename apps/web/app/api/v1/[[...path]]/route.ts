@@ -1811,9 +1811,12 @@ Return ONLY raw JSON array without markdown formatting.`;
   // SOS: Active Status, Trigger & Resolve
   // -------------------------------------------------------------------------
   if (method === "GET" && path.includes("sos/active")) {
-    const elderId = pathSegments.length > 2 ? pathSegments[1] : DEMO_ELDER_ID;
+    const elderId =
+      pathSegments[0] === "elders" && pathSegments[1] && pathSegments[1] !== "me"
+        ? pathSegments[1]
+        : getAuthUser(request)?.userId || DEMO_ELDER_ID;
     const active = activeSosByElderId.get(elderId);
-    return NextResponse.json({ status: active ? "active" : "inactive", event: active || null });
+    return NextResponse.json(active || null);
   }
 
   if (method === "POST" && (path === "elders/me/sos" || path === "sos/trigger" || (pathSegments[0] === "elders" && pathSegments[2] === "sos"))) {
@@ -1821,7 +1824,7 @@ Return ONLY raw JSON array without markdown formatting.`;
     const sosEvent = {
       id: `sos-${Date.now()}`,
       elder_id: elderId,
-      source: "web",
+      source: body.source || "web",
       client_event_id: `evt-${Date.now()}`,
       status: "active",
       escalation_state: "contact_1_alerted",
@@ -1839,9 +1842,17 @@ Return ONLY raw JSON array without markdown formatting.`;
   }
 
   if (method === "POST" && path.includes("sos/") && path.endsWith("/resolve")) {
-    const elderId = pathSegments[1] || DEMO_ELDER_ID;
-    activeSosByElderId.delete(elderId);
-    return NextResponse.json({ success: true, status: "handled" });
+    const eventId = pathSegments[1];
+    let resolvedEvent: any = { success: true, status: "handled" };
+    Array.from(activeSosByElderId.entries()).forEach(([eId, active]) => {
+      if (active?.id === eventId || eId === eventId) {
+        active.status = "handled";
+        active.handled_at = new Date().toISOString();
+        resolvedEvent = active;
+        activeSosByElderId.delete(eId);
+      }
+    });
+    return NextResponse.json(resolvedEvent);
   }
 
   if (method === "GET" && pathSegments[0] === "elders" && pathSegments[2] === "sos") {

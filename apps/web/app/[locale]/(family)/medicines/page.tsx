@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
+import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PrescriptionUploadModal } from "@/components/prescription-upload-modal";
@@ -66,29 +67,42 @@ export default function MedicinesListPage() {
   const [error, setError] = React.useState("");
   const [showPrescriptionModal, setShowPrescriptionModal] = React.useState(false);
 
-  const fetchMedicines = React.useCallback(async () => {
+  const fetchMedicines = React.useCallback(async (silent = false) => {
     if (!selectedElder) return;
-    setLoading(true);
-    setError("");
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     try {
       const res = await fetch(`/api/v1/elders/${selectedElder.id}/medicines`);
       if (res.ok) {
         const data: Medicine[] = await res.json();
         setMedicines(data);
-      } else {
+      } else if (!silent) {
         setError(t("fetchFailed"));
       }
     } catch {
-      setError(t("fetchFailed"));
+      if (!silent) setError(t("fetchFailed"));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedElder, t]);
 
   React.useEffect(() => {
-    fetchMedicines();
+    fetchMedicines(false);
   }, [fetchMedicines]);
+
+  useLiveSync(
+    () => {
+      fetchMedicines(true);
+    },
+    {
+      eventTypes: ["medicine_updated", "dose_updated", "profile_updated"],
+      intervalMs: 3000,
+      enabled: Boolean(selectedElder),
+    }
+  );
 
   const handlePauseResume = async (med: Medicine) => {
     if (!selectedElder) return;
@@ -99,7 +113,8 @@ export default function MedicinesListPage() {
         { method: "POST" }
       );
       if (res.ok) {
-        fetchMedicines();
+        emitLocalSync("medicine_updated", selectedElder.id);
+        fetchMedicines(true);
       }
     } catch {
       // Ignored
@@ -132,7 +147,8 @@ export default function MedicinesListPage() {
         { method: "POST" }
       );
       if (res.ok) {
-        fetchMedicines();
+        emitLocalSync("medicine_updated", selectedElder.id);
+        fetchMedicines(true);
       }
     } catch {
       // Ignored

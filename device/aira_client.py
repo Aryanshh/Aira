@@ -18,17 +18,20 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 
 DEFAULT_API_URL = "https://aira-api.onrender.com"
 _TMP_DIR = "/tmp" if sys.platform != "win32" else os.environ.get("TEMP", ".")
 CACHE_FILE = os.path.join(_TMP_DIR, "aira_sync_cache.json")
 TOUCH_WAKE_FILE = os.path.join(_TMP_DIR, "aira_touch_wake")
+TOUCH_STOP_FILE = os.path.join(_TMP_DIR, "aira_touch_stop")
+RECORDING_FLAG_FILE = os.path.join(_TMP_DIR, "aira_is_recording")
 
 
 def load_aira_env() -> List[str]:
@@ -115,24 +118,55 @@ def wait_for_internet_and_backend(
     return False
 
 
-def signal_touch_wake() -> None:
-    """Signals the voice daemon (via temp flag file) to wake up and listen immediately."""
+def _write_flag(flag_path: str) -> None:
     try:
-        with open(TOUCH_WAKE_FILE, "w", encoding="utf-8") as fh:
+        with open(flag_path, "w", encoding="utf-8") as fh:
             fh.write(str(time.time()))
     except Exception:
         pass
 
 
-def consume_touch_wake() -> bool:
-    """Checks and clears a pending touchscreen wake request."""
-    if not os.path.exists(TOUCH_WAKE_FILE):
+def _consume_flag(flag_path: str) -> bool:
+    if not os.path.exists(flag_path):
         return False
     try:
-        os.remove(TOUCH_WAKE_FILE)
+        os.remove(flag_path)
     except OSError:
         pass
     return True
+
+
+def signal_touch_wake() -> None:
+    """Signals the voice daemon (via temp flag file) to wake up and listen immediately."""
+    _write_flag(TOUCH_WAKE_FILE)
+
+
+def consume_touch_wake() -> bool:
+    """Checks and clears a pending touchscreen / Enter wake request."""
+    return _consume_flag(TOUCH_WAKE_FILE)
+
+
+def signal_touch_stop() -> None:
+    """Signals the active voice recording loop to finish speaking and answer immediately."""
+    _write_flag(TOUCH_STOP_FILE)
+
+
+def consume_touch_stop() -> bool:
+    """Checks and clears a pending stop-recording signal."""
+    return _consume_flag(TOUCH_STOP_FILE)
+
+
+def set_recording_state(active: bool) -> None:
+    """Tracks whether aira_chat.py is currently recording audio for 3.5-inch screen Enter-toggle sync."""
+    if active:
+        _write_flag(RECORDING_FLAG_FILE)
+    else:
+        _consume_flag(RECORDING_FLAG_FILE)
+
+
+def is_recording_active() -> bool:
+    """Returns True if aira_chat.py is actively recording user speech."""
+    return os.path.exists(RECORDING_FLAG_FILE)
 
 
 class AiraApiClient:
@@ -161,7 +195,13 @@ class AiraApiClient:
         self.doses_cache: List[Dict[str, Any]] = []
         self.contacts_cache: List[Dict[str, Any]] = []
         self.doctor_contact: Optional[Dict[str, Any]] = None
+        self.active_sos: Optional[Dict[str, Any]] = None
         self.is_online = False
+        self.last_sync_at: float = 0.0
+        self._sync_lock = threading.RLock()
+        self._stream_thread: Optional[threading.Thread] = None
+        self._stream_running = False
+        self._stream_callbacks: List[Callable[[Dict[str, Any]], None]] = []
 
         # Load any previous offline cache on startup
         self._load_cache()
@@ -204,7 +244,7 @@ class AiraApiClient:
         method: str = "GET",
         payload: Optional[Dict[str, Any]] = None,
         auth_required: bool = True,
-        timeout: float = 3.5,
+        timeout: float = 8.0,
     ) -> Optional[Any]:
         """HTTP helper using standard library urllib."""
         url = f"{self.base_url}{endpoint}"
@@ -332,6 +372,19 @@ class AiraApiClient:
             return True
         return False
 
+    def undo_dose(self, dose_id: str) -> bool:
+        """Reverts a taken dose within the 10-minute undo window in the webapp backend."""
+        res = self._make_request(f"/api/v1/doses/{dose_id}/undo", method="POST")
+        if res and isinstance(res, dict):
+            with self._sync_lock:
+                for d in self.doses_cache:
+                    if d.get("id") == dose_id:
+                        d["status"] = "scheduled"
+                        d["can_undo"] = False
+                self._save_cache()
+            return True
+        return False
+
     def mark_dose_skipped(self, dose_id: str, reason: str = "Elder requested skip") -> bool:
         """Marks dose skipped in the webapp backend."""
         payload = {"reason": reason}
@@ -400,13 +453,36 @@ class AiraApiClient:
             )
         return res is not None
 
-    def trigger_sos(self, source: str = "voice_hardware") -> bool:
+    def fetch_active_sos(self) -> Optional[Dict[str, Any]]:
+        """Fetches active SOS status so hardware and webapp reflect active/resolved state identically."""
+        if not self.token:
+            return self.active_sos
+        url = f"{self.base_url}/api/v1/elders/me/sos/active"
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"}
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                self.is_online = True
+                raw = resp.read().decode("utf-8").strip()
+                data = json.loads(raw) if raw else None
+                with self._sync_lock:
+                    if isinstance(data, dict) and data.get("status") == "active":
+                        self.active_sos = data
+                    else:
+                        self.active_sos = None
+                return self.active_sos
+        except Exception:
+            return self.active_sos
+
+    def trigger_sos(self, source: str = "voice_hardware", notes: Optional[str] = None) -> bool:
         """
         Triggers Emergency SOS in the webapp!
         Fires real-time alert, red banner, and escalation cascade across all caregiver screens.
         """
         res = self._make_request("/api/v1/elders/me/sos", method="POST", payload={"source": source})
         if res and isinstance(res, dict):
+            with self._sync_lock:
+                self.active_sos = res
             return True
 
         # Fallback: public SOS trigger endpoint
@@ -416,18 +492,79 @@ class AiraApiClient:
                 "source": source,
             }
             res2 = self._make_request("/api/v1/sos/trigger", method="POST", payload=payload, auth_required=False)
-            return res2 is not None
+            if res2 and isinstance(res2, dict):
+                with self._sync_lock:
+                    self.active_sos = res2
+                return True
         return False
 
     def sync_all(self) -> bool:
-        """Performs full sync of profile, doses, and contacts."""
-        if not self.token:
-            if not self.login():
-                return False
-        self.fetch_profile()
-        self.fetch_doses()
-        self.fetch_contacts()
-        return True
+        """Performs full thread-safe sync of profile, doses, contacts, and active SOS."""
+        with self._sync_lock:
+            if not self.token:
+                if not self.login():
+                    return False
+            self.fetch_profile()
+            self.fetch_doses()
+            self.fetch_contacts()
+            self.fetch_active_sos()
+            self.last_sync_at = time.time()
+            return True
+
+    def start_live_stream(self, on_event: Optional[Callable[[Dict[str, Any]], None]] = None) -> None:
+        """
+        Starts a background Server-Sent Events (/api/v1/stream) listener so web changes
+        push to the Raspberry Pi within milliseconds instead of waiting for polls.
+        """
+        if on_event is not None and on_event not in self._stream_callbacks:
+            self._stream_callbacks.append(on_event)
+
+        if self._stream_thread and self._stream_thread.is_alive():
+            return
+
+        self._stream_running = True
+        self._stream_thread = threading.Thread(target=self._sse_loop, daemon=True)
+        self._stream_thread.start()
+
+    def stop_live_stream(self) -> None:
+        self._stream_running = False
+
+    def _sse_loop(self) -> None:
+        stream_url = f"{self.base_url}/api/v1/stream"
+        while self._stream_running:
+            try:
+                req = urllib.request.Request(stream_url, headers={"Accept": "text/event-stream"}, method="GET")
+                with urllib.request.urlopen(req, timeout=35.0) as resp:
+                    self.is_online = True
+                    event_name = ""
+                    while self._stream_running:
+                        raw_line = resp.readline()
+                        if not raw_line:
+                            break
+                        line = raw_line.decode("utf-8", errors="ignore").strip()
+                        if line.startswith("event:"):
+                            event_name = line[6:].strip()
+                        elif line.startswith("data:") and event_name == "sync":
+                            try:
+                                evt = json.loads(line[5:].strip())
+                            except Exception:
+                                evt = {"type": "all"}
+                            # Filter out events for other elders if elder_id is known
+                            evt_elder = evt.get("elder_id")
+                            if evt_elder and self.elder_id and str(evt_elder) != str(self.elder_id):
+                                continue
+                            self.sync_all()
+                            for cb in list(self._stream_callbacks):
+                                try:
+                                    cb(evt)
+                                except Exception:
+                                    pass
+                            event_name = ""
+                        elif not line:
+                            event_name = ""
+            except Exception:
+                if self._stream_running:
+                    time.sleep(3.0)
 
     def get_due_or_upcoming_doses(self, window_minutes: int = 45) -> List[Dict[str, Any]]:
         """

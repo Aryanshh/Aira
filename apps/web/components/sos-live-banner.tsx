@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { AlertCircle, CheckCircle2, Clock, Volume2, VolumeX, X } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
+import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
 import {
   isSosSirenPlaying,
   playSosPulse,
@@ -90,12 +91,16 @@ export function SosLiveBanner() {
 
   React.useEffect(() => {
     fetchActiveSos();
-    const interval = setInterval(fetchActiveSos, 8000);
     return () => {
-      clearInterval(interval);
       stopSosSiren();
     };
   }, [fetchActiveSos]);
+
+  useLiveSync(fetchActiveSos, {
+    eventTypes: ["sos_updated"],
+    intervalMs: 2500,
+    enabled: Boolean(selectedElder),
+  });
 
   const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +124,7 @@ export function SosLiveBanner() {
       setResolveNote("");
       setActiveSos(null);
       prevSosIdRef.current = null;
+      emitLocalSync("sos_updated", selectedElder?.id);
     } catch (err) {
       setResolveError(err instanceof Error ? err.message : t("resolveFailed"));
     } finally {

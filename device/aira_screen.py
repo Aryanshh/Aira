@@ -34,13 +34,17 @@ try:
     from aira_client import (
         AiraApiClient,
         DEFAULT_API_URL,
+        is_recording_active,
         load_aira_env,
+        signal_touch_stop,
         signal_touch_wake,
     )
 except ImportError:
     AiraApiClient = None
     DEFAULT_API_URL = "https://aira-api.onrender.com"
+    is_recording_active = lambda: False  # noqa: E731
     load_aira_env = lambda: []  # noqa: E731
+    signal_touch_stop = lambda: None  # noqa: E731
     signal_touch_wake = lambda: None  # noqa: E731
 
 try:
@@ -69,25 +73,26 @@ class AiraScreenApp:
         root: tk.Tk,
         api_client: Optional[AiraApiClient] = None,
         fullscreen: bool = False,
+        half_screen: bool = False,
+        half_pos: str = "top",
         enable_audio: bool = True,
     ) -> None:
         self.root = root
         self.api_client = api_client
         self.enable_audio = enable_audio
-        self.is_fullscreen = fullscreen
+        self.is_fullscreen = fullscreen and not half_screen
+        self.is_half_screen = half_screen
+        self.half_pos = half_pos
 
-        # Window configuration for 3.5" (480x320)
+        # Screen geometry configuration for 3.5" (480x320) or Half Screen (480x160 / 240x320)
         self.root.title("AIRA Companion")
-        self.root.geometry("480x320")
-        self.root.minsize(480, 320)
         self.root.configure(bg=BG_APP)
+        self._apply_window_geometry()
 
-        if self.is_fullscreen:
-            self.root.attributes("-fullscreen", True)
-            self.root.config(cursor="none")  # Hide mouse cursor for touchscreens
-
-        # Bind Esc to exit fullscreen for dev testing
+        # Bind Esc to toggle fullscreen/half-screen, and Enter/Space to toggle speak/answer
         self.root.bind("<Escape>", lambda e: self.toggle_fullscreen())
+        for key_seq in ("<Return>", "<KP_Enter>", "<space>"):
+            self.root.bind(key_seq, self._on_enter_key)
 
         # State
         self.elder_name = "दादाजी"
@@ -98,33 +103,79 @@ class AiraScreenApp:
         self.last_sync_time = time.time()
         self.sos_active = False
 
-        # Fonts
-        self.font_time = tkfont.Font(family="Arial", size=13, weight="bold")
-        self.font_header = tkfont.Font(family="Arial", size=11, weight="bold")
-        self.font_title = tkfont.Font(family="Arial", size=14, weight="bold")
-        self.font_body = tkfont.Font(family="Arial", size=10, weight="normal")
-        self.font_button = tkfont.Font(family="Arial", size=11, weight="bold")
-        self.font_small = tkfont.Font(family="Arial", size=9, weight="normal")
+        # Adaptive fonts (compact crisp sizing in half-screen mode)
+        if self.is_half_screen:
+            self.font_time = tkfont.Font(family="Arial", size=10, weight="bold")
+            self.font_header = tkfont.Font(family="Arial", size=9, weight="bold")
+            self.font_title = tkfont.Font(family="Arial", size=11, weight="bold")
+            self.font_body = tkfont.Font(family="Arial", size=8, weight="normal")
+            self.font_button = tkfont.Font(family="Arial", size=9, weight="bold")
+            self.font_small = tkfont.Font(family="Arial", size=8, weight="bold")
+        else:
+            self.font_time = tkfont.Font(family="Arial", size=13, weight="bold")
+            self.font_header = tkfont.Font(family="Arial", size=11, weight="bold")
+            self.font_title = tkfont.Font(family="Arial", size=14, weight="bold")
+            self.font_body = tkfont.Font(family="Arial", size=10, weight="normal")
+            self.font_button = tkfont.Font(family="Arial", size=11, weight="bold")
+            self.font_small = tkfont.Font(family="Arial", size=9, weight="normal")
 
         # Build UI layout
         self._build_top_bar()
         self._build_main_stage()
         self._build_bottom_bar()
 
-        # Start background clock tick & sync thread
+        # Start background clock tick & real-time SSE + polling sync
         self._tick_clock()
         self._start_sync_thread()
 
-    def toggle_fullscreen(self) -> None:
-        self.is_fullscreen = not self.is_fullscreen
-        self.root.attributes("-fullscreen", self.is_fullscreen)
-        if not self.is_fullscreen:
+    def _apply_window_geometry(self) -> None:
+        """Configures fullscreen, half-screen (50% of 3.5" 480x320), or standard window."""
+        sw = max(480, self.root.winfo_screenwidth() or 480)
+        sh = max(320, self.root.winfo_screenheight() or 320)
+
+        if self.is_half_screen:
+            self.root.attributes("-fullscreen", False)
+            self.root.minsize(220, 140)
+            base_w = min(sw, 480)
+            base_h = min(sh, 320)
+            if self.half_pos in ("left", "right"):
+                w = base_w // 2
+                h = base_h
+                x = 0 if self.half_pos == "left" else (sw - w)
+                y = 0
+            else:
+                w = base_w
+                h = base_h // 2
+                x = 0
+                y = 0 if self.half_pos == "top" else max(0, base_h - h)
+            self.root.geometry(f"{w}x{h}+{x}+{y}")
             self.root.config(cursor="")
+            self.root.focus_force()
+        else:
+            self.root.geometry("480x320+0+0")
+            self.root.minsize(320, 220)
+            if self.is_fullscreen:
+                self.root.attributes("-fullscreen", True)
+                self.root.config(cursor="none")
+                self.root.focus_force()
+            else:
+                self.root.attributes("-fullscreen", False)
+                self.root.config(cursor="")
+
+    def toggle_fullscreen(self) -> None:
+        if self.is_half_screen:
+            self.is_half_screen = False
+            self.is_fullscreen = True
+        else:
+            self.is_fullscreen = not self.is_fullscreen
+        self._apply_window_geometry()
 
     def _build_top_bar(self) -> None:
-        """Top Status Bar: 480x36 px."""
-        self.top_frame = tk.Frame(self.root, bg=BG_APP, height=36)
-        self.top_frame.pack(side=tk.TOP, fill=tk.X, padx=10, pady=(6, 2))
+        """Top Status Bar (36px full, 24px half-screen)."""
+        bar_h = 24 if self.is_half_screen else 36
+        pad_y = (3, 1) if self.is_half_screen else (6, 2)
+        self.top_frame = tk.Frame(self.root, bg=BG_APP, height=bar_h)
+        self.top_frame.pack(side=tk.TOP, fill=tk.X, padx=8 if self.is_half_screen else 10, pady=pad_y)
         self.top_frame.pack_propagate(False)
 
         # Left: Logo & Elder Greeting
@@ -161,9 +212,11 @@ class AiraScreenApp:
         self.lbl_clock.pack(side=tk.LEFT)
 
     def _build_main_stage(self) -> None:
-        """Center Display Stage: 480x216 px for medicine cards."""
+        """Center Display Stage: stacked card (fullscreen) or compact side-by-side (half-screen)."""
+        px = 8 if self.is_half_screen else 10
+        py = 2 if self.is_half_screen else 4
         self.stage_frame = tk.Frame(self.root, bg=BG_APP)
-        self.stage_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=4)
+        self.stage_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=px, pady=py)
 
         # Medicine Card Container
         self.card_frame = tk.Frame(
@@ -174,62 +227,121 @@ class AiraScreenApp:
             highlightbackground=BORDER_COLOR,
             highlightthickness=1,
         )
-        self.card_frame.pack(fill=tk.BOTH, expand=True, pady=2)
+        self.card_frame.pack(fill=tk.BOTH, expand=True, pady=1 if self.is_half_screen else 2)
 
-        # Dynamic inner widgets
-        self.lbl_med_badge = tk.Label(
-            self.card_frame,
-            text="💊 आज की दवा (Daily Medicine)",
-            font=self.font_small,
-            bg=PRIMARY_SOFT,
-            fg=PRIMARY,
-            padx=6,
-            pady=2,
-        )
-        self.lbl_med_badge.pack(anchor="w", padx=12, pady=(8, 2))
+        if self.is_half_screen:
+            # Horizontal split: medicine info on left, big green Mark Taken button on right
+            info_col = tk.Frame(self.card_frame, bg=BG_CARD)
+            info_col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 4), pady=4)
 
-        self.lbl_med_name = tk.Label(
-            self.card_frame,
-            text="लोड हो रहा है...",
-            font=self.font_title,
-            bg=BG_CARD,
-            fg=TEXT_PRIMARY,
-            anchor="w",
-        )
-        self.lbl_med_name.pack(anchor="w", padx=12, pady=(0, 2))
+            self.lbl_med_badge = tk.Label(
+                info_col,
+                text="💊 आज की दवा",
+                font=self.font_small,
+                bg=PRIMARY_SOFT,
+                fg=PRIMARY,
+                padx=5,
+                pady=1,
+            )
+            self.lbl_med_badge.pack(anchor="w", pady=(0, 1))
 
-        self.lbl_med_meta = tk.Label(
-            self.card_frame,
-            text="समय: --:-- | खुराक: --",
-            font=self.font_body,
-            bg=BG_CARD,
-            fg=TEXT_SECONDARY,
-            anchor="w",
-        )
-        self.lbl_med_meta.pack(anchor="w", padx=12, pady=(0, 4))
+            self.lbl_med_name = tk.Label(
+                info_col,
+                text="लोड हो रहा है...",
+                font=self.font_title,
+                bg=BG_CARD,
+                fg=TEXT_PRIMARY,
+                anchor="w",
+            )
+            self.lbl_med_name.pack(anchor="w")
 
-        # Big Touch Confirmation Button: "दवा ले ली (Taken)"
-        self.btn_take = tk.Button(
-            self.card_frame,
-            text="✓ मैंने दवा ले ली (Mark Taken)",
-            font=self.font_button,
-            bg=ACCENT_GREEN,
-            fg="#FFFFFF",
-            activebackground="#047857",
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            bd=0,
-            cursor="hand2",
-            padx=16,
-            pady=8,
-            command=self.on_take_dose_clicked,
-        )
-        self.btn_take.pack(fill=tk.X, padx=12, pady=(4, 8))
+            self.lbl_med_meta = tk.Label(
+                info_col,
+                text="समय: --:-- | खुराक: --",
+                font=self.font_body,
+                bg=BG_CARD,
+                fg=TEXT_SECONDARY,
+                anchor="w",
+            )
+            self.lbl_med_meta.pack(anchor="w")
+
+            self.btn_take = tk.Button(
+                self.card_frame,
+                text="✓ ले ली\n(Taken)",
+                font=self.font_button,
+                bg=ACCENT_GREEN,
+                fg="#FFFFFF",
+                activebackground="#047857",
+                activeforeground="#FFFFFF",
+                relief=tk.FLAT,
+                bd=0,
+                cursor="hand2",
+                padx=12,
+                pady=6,
+                command=self.on_take_dose_clicked,
+            )
+            self.btn_take.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 6), pady=6)
+        else:
+            # Dynamic inner widgets
+            self.lbl_med_badge = tk.Label(
+                self.card_frame,
+                text="💊 आज की दवा (Daily Medicine)",
+                font=self.font_small,
+                bg=PRIMARY_SOFT,
+                fg=PRIMARY,
+                padx=6,
+                pady=2,
+            )
+            self.lbl_med_badge.pack(anchor="w", padx=12, pady=(8, 2))
+
+            self.lbl_med_name = tk.Label(
+                self.card_frame,
+                text="लोड हो रहा है...",
+                font=self.font_title,
+                bg=BG_CARD,
+                fg=TEXT_PRIMARY,
+                anchor="w",
+            )
+            self.lbl_med_name.pack(anchor="w", padx=12, pady=(0, 2))
+
+            self.lbl_med_meta = tk.Label(
+                self.card_frame,
+                text="समय: --:-- | खुराक: --",
+                font=self.font_body,
+                bg=BG_CARD,
+                fg=TEXT_SECONDARY,
+                anchor="w",
+            )
+            self.lbl_med_meta.pack(anchor="w", padx=12, pady=(0, 4))
+
+            # Big Touch Confirmation Button: "दवा ले ली (Taken)"
+            self.btn_take = tk.Button(
+                self.card_frame,
+                text="✓ मैंने दवा ले ली (Mark Taken)",
+                font=self.font_button,
+                bg=ACCENT_GREEN,
+                fg="#FFFFFF",
+                activebackground="#047857",
+                activeforeground="#FFFFFF",
+                relief=tk.FLAT,
+                bd=0,
+                cursor="hand2",
+                padx=16,
+                pady=8,
+                command=self.on_take_dose_clicked,
+            )
+            self.btn_take.pack(fill=tk.X, padx=12, pady=(4, 8))
 
     def _build_bottom_bar(self) -> None:
-        """Bottom Action Bar: 480x58 px (Big Red SOS, Doctor, Refresh)."""
-        self.bottom_frame = tk.Frame(self.root, bg=BG_APP, height=54)
-        self.bottom_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(2, 8))
+        """Bottom Action Bar (54px full, 36px half-screen)."""
+        bar_h = 36 if self.is_half_screen else 54
+        px = 8 if self.is_half_screen else 10
+        py = (1, 4) if self.is_half_screen else (2, 8)
+        b_pad_y = 3 if self.is_half_screen else 8
+        b_pad_x = 6 if self.is_half_screen else 12
+
+        self.bottom_frame = tk.Frame(self.root, bg=BG_APP, height=bar_h)
+        self.bottom_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=px, pady=py)
         self.bottom_frame.pack_propagate(False)
 
         # Big Red SOS Button
@@ -244,11 +356,11 @@ class AiraScreenApp:
             relief=tk.FLAT,
             bd=0,
             cursor="hand2",
-            padx=14,
-            pady=8,
+            padx=b_pad_x,
+            pady=b_pad_y,
             command=self.on_sos_clicked,
         )
-        self.btn_sos.pack(side=tk.LEFT, fill=tk.Y, expand=True, padx=(0, 4))
+        self.btn_sos.pack(side=tk.LEFT, fill=tk.Y, expand=True, padx=(0, 3))
 
         # Doctor Quick Call / Info
         self.btn_doctor = tk.Button(
@@ -262,16 +374,16 @@ class AiraScreenApp:
             relief=tk.FLAT,
             bd=0,
             cursor="hand2",
-            padx=12,
-            pady=8,
+            padx=b_pad_x,
+            pady=b_pad_y,
             command=self.on_doctor_clicked,
         )
-        self.btn_doctor.pack(side=tk.LEFT, fill=tk.Y, expand=True, padx=4)
+        self.btn_doctor.pack(side=tk.LEFT, fill=tk.Y, expand=True, padx=3)
 
-        # Talk to Aira Voice Prompt
+        # Talk to Aira Voice Prompt ([Enter] shortcut enabled)
         self.btn_voice = tk.Button(
             self.bottom_frame,
-            text="🎤 बोलें",
+            text="🎤 बोलें [Enter]",
             font=self.font_button,
             bg="#4B5563",
             fg="#FFFFFF",
@@ -280,31 +392,49 @@ class AiraScreenApp:
             relief=tk.FLAT,
             bd=0,
             cursor="hand2",
-            padx=12,
-            pady=8,
+            padx=b_pad_x,
+            pady=b_pad_y,
             command=self.on_voice_talk_clicked,
         )
-        self.btn_voice.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0))
+        self.btn_voice.pack(side=tk.RIGHT, fill=tk.Y, padx=(3, 0))
 
     def _tick_clock(self) -> None:
-        """Updates live clock every second."""
+        """Updates live clock every second and syncs live voice-recording button state."""
         now = datetime.datetime.now()
         time_str = now.strftime("%I:%M %p")
         self.lbl_clock.config(text=time_str)
-        self.root.after(1000, self._tick_clock)
+        if is_recording_active():
+            self.btn_voice.config(text="⏹️ भेजें [Enter]", bg=PRIMARY)
+        else:
+            self.btn_voice.config(text="🎤 बोलें [Enter]", bg="#4B5563")
+        self.root.after(400, self._tick_clock)
 
     def _start_sync_thread(self) -> None:
-        """Starts periodic data synchronization thread."""
+        """Starts real-time SSE push stream + 2s fallback polling thread."""
+        if self.api_client:
+            self.api_client.start_live_stream(on_event=lambda evt: self.root.after(0, self._refresh_from_client))
+
         def sync_loop():
             while True:
                 self._sync_data()
-                time.sleep(4)
+                time.sleep(2.0)
 
         t = threading.Thread(target=sync_loop, daemon=True)
         t.start()
 
+    def _refresh_from_client(self) -> None:
+        """Applies latest cached state from AiraApiClient immediately onto UI."""
+        if not self.api_client:
+            return
+        self.elder_name = self.api_client.get_preferred_name()
+        self.language = self.api_client.get_language()
+        self.current_doses = list(self.api_client.doses_cache)
+        self.sos_active = bool(self.api_client.active_sos and self.api_client.active_sos.get("status") == "active")
+        self.is_online = self.api_client.is_online
+        self._update_ui_state()
+
     def _sync_data(self) -> None:
-        """Fetches profile and dose status from the backend."""
+        """Fetches profile, doses, contacts, and active SOS from the backend."""
         if not self.api_client:
             # Standalone demo data mode
             self.is_online = True
@@ -329,63 +459,69 @@ class AiraScreenApp:
             return
 
         try:
-            if not self.api_client.token:
-                self.api_client.login()
-
-            prof = self.api_client.fetch_profile()
-            if prof:
-                self.elder_name = self.api_client.get_preferred_name()
-                self.language = self.api_client.get_language()
-
-            doses = self.api_client.fetch_doses()
-            if doses is not None:
-                self.current_doses = doses
-
-            self.is_online = self.api_client.is_online
-            self.root.after(0, self._update_ui_state)
+            self.api_client.sync_all()
+            self.root.after(0, self._refresh_from_client)
         except Exception:
             self.is_online = False
             self.root.after(0, self._update_ui_state)
 
     def _update_ui_state(self) -> None:
         """Refreshes the Tkinter widgets on the main thread."""
-        # Update greeting & connection dot
-        self.lbl_greeting.config(text=f"🌸 नमस्ते, {self.elder_name}")
+        # Update greeting, connection dot, SOS button & Doctor label in real time
+        hello = "Hello" if self.language == "en" else "नमस्ते"
+        self.lbl_greeting.config(text=f"🌸 {hello}, {self.elder_name}")
         self.lbl_status_dot.config(fg="#10B981" if self.is_online else "#EF4444")
 
-        # Find first scheduled dose
+        if self.sos_active:
+            self.btn_sos.config(text="⚠️ SOS चालू है (Active)", bg="#991B1B")
+        else:
+            self.btn_sos.config(text="🚨 SOS" if self.language == "en" else "🚨 आपातकाल (SOS)", bg=DANGER_RED)
+
+        doc = self.api_client.doctor_contact if self.api_client else None
+        doc_short = (doc.get("full_name") or "Doctor").split("•")[0].strip() if doc else "Dr. Ananya"
+        if len(doc_short) > 15:
+            doc_short = doc_short[:14] + "…"
+        self.btn_doctor.config(text=f"📞 {doc_short}")
+
+        # Dose progress & next scheduled dose
+        total_cnt = len(self.current_doses)
+        taken_cnt = sum(1 for d in self.current_doses if d.get("status") == "taken")
         scheduled = [d for d in self.current_doses if d.get("status") == "scheduled"]
 
         if scheduled:
             dose = scheduled[0]
             med_name = dose.get("medicine_name", "दवा")
             dose_label = dose.get("dose_label", "1 Dose")
-            sched_time = dose.get("scheduled_time", "--:--")
-            inst = dose.get("instructions") or "समय पर लें"
+            sched_time = dose.get("scheduled_time", "--:--")[:5]
+            inst = dose.get("instructions") or ("Take on time" if self.language == "en" else "समय पर लें")
 
             self.lbl_med_badge.config(
-                text=f"⏰ अगली दवा का समय: {sched_time}",
+                text=f"⏰ {sched_time} • ✅ {taken_cnt}/{total_cnt}",
                 bg=PRIMARY_SOFT,
                 fg=PRIMARY,
             )
             self.lbl_med_name.config(text=med_name)
-            self.lbl_med_meta.config(text=f"खुराक: {dose_label} • {inst}")
+            self.lbl_med_meta.config(text=f"{dose_label} • {inst}")
             self.btn_take.config(
-                text="✓ मैंने यह दवा ले ली (Mark Taken)",
+                text="✓ Mark Taken" if self.language == "en" else "✓ मैंने यह दवा ले ली (Mark Taken)",
                 state=tk.NORMAL,
                 bg=ACCENT_GREEN,
             )
         else:
             # All done for today!
             self.lbl_med_badge.config(
-                text="🎉 शाबाश! All Done",
+                text=f"🎉 All Done! ({taken_cnt}/{total_cnt})" if self.language == "en" else f"🎉 शाबाश! ({taken_cnt}/{total_cnt} पूरी)",
                 bg=ACCENT_GREEN_SOFT,
                 fg=ACCENT_GREEN,
             )
-            self.lbl_med_name.config(text="आज की सभी दवाएं पूरी हो गई हैं!")
-            self.lbl_med_meta.config(text="आप स्वस्थ और सुरक्षित हैं। आराम करें।")
+            self.lbl_med_name.config(
+                text="All medicines taken for today!" if self.language == "en" else "आज की सभी दवाएं पूरी हो गई हैं!"
+            )
+            self.lbl_med_meta.config(
+                text="You are safe and healthy. Rest well." if self.language == "en" else "आप स्वस्थ और सुरक्षित हैं। आराम करें।"
+            )
             self.btn_take.config(
-                text="✓ सब दवाएं ले ली गईं",
+                text="✓ All Completed" if self.language == "en" else "✓ सब दवाएं ले ली गईं",
                 state=tk.DISABLED,
                 bg="#9CA3AF",
             )
@@ -426,7 +562,7 @@ class AiraScreenApp:
 
             def sos_worker():
                 if self.api_client:
-                    self.api_client.trigger_sos(notes="3.5-inch touch screen emergency trigger")
+                    self.api_client.trigger_sos(source="35inch_screen")
                 if self.enable_audio and speak:
                     speak("आपातकाल सायरन चालू है! परिवार और डॉक्टर को संदेश भेज दिया गया है।", voice_key="swara")
 
@@ -485,11 +621,23 @@ class AiraScreenApp:
         )
         btn_close.pack(pady=10)
 
+    def _on_enter_key(self, event=None):
+        """Handles [Enter] / [Space] key to start speaking or finish answering."""
+        self.on_voice_talk_clicked()
+        return "break"
+
     def on_voice_talk_clicked(self) -> None:
-        """Signals background voice daemon (aira_chat.py) to wake up & listen immediately."""
-        signal_touch_wake()
-        self.btn_voice.config(text="🎤 सुन रही हूँ...", bg=PRIMARY)
-        self.root.after(2500, lambda: self.btn_voice.config(text="🎤 बोलें", bg="#4B5563"))
+        """
+        Toggles background voice daemon (aira_chat.py):
+          - If idle: wakes AIRA immediately to start listening.
+          - If currently recording: finishes recording & submits to AI for answer.
+        """
+        if is_recording_active():
+            signal_touch_stop()
+            self.btn_voice.config(text="⏳ सोच रही हूँ...", bg="#047857")
+        else:
+            signal_touch_wake()
+            self.btn_voice.config(text="⏹️ भेजें [Enter]", bg=PRIMARY)
 
 
 def main() -> None:
@@ -499,6 +647,8 @@ def main() -> None:
     parser.add_argument("--access-code", default=os.environ.get("AIRA_ACCESS_CODE", "AIRA-7K3Q"), help="Elder access code")
     parser.add_argument("--pin", default=os.environ.get("AIRA_PIN", "1234"), help="Elder 4-digit PIN")
     parser.add_argument("--fullscreen", action="store_true", help="Launch in fullscreen mode (for 3.5-inch Pi LCD)")
+    parser.add_argument("--half-screen", action="store_true", help="Launch in half-screen mode (50% of 3.5-inch 480x320 LCD)")
+    parser.add_argument("--half-pos", default="top", choices=["top", "bottom", "left", "right"], help="Half-screen dock position (default: top)")
     parser.add_argument("--no-audio", action="store_true", help="Disable voice speech feedback")
     args = parser.parse_args()
 
@@ -511,6 +661,8 @@ def main() -> None:
         root=root,
         api_client=client,
         fullscreen=args.fullscreen,
+        half_screen=args.half_screen,
+        half_pos=args.half_pos,
         enable_audio=not args.no_audio,
     )
     root.mainloop()

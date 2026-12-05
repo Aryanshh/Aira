@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from app.config import settings
 from app.core.db import engine
 from app.core.errors import register_error_handlers
+from app.core.events import sync_broker
 from app.core.logging import logger, setup_logging
 import app.models  # Ensure all model tables are registered in Base.metadata
 from app.models import Base
@@ -83,14 +84,16 @@ app.include_router(notifications_router)
 
 @app.get("/api/v1/stream")
 async def sse_stream() -> StreamingResponse:
-    """Server-Sent Events stream for live SOS banners and notification badge counts."""
+    """Server-Sent Events stream for real-time hardware <-> web synchronization."""
     async def event_generator() -> AsyncGenerator[str, None]:
-        # Initial connection handshake
-        yield "event: connected\ndata: {\"status\": \"connected\"}\n\n"
-        while True:
-            await asyncio.sleep(15)
-            # Periodic keep-alive ping
-            yield "event: ping\ndata: {\"timestamp\": \"keepalive\"}\n\n"
+        yield f"event: connected\ndata: {{\"status\": \"connected\", \"version\": {sync_broker.version}}}\n\n"
+        async with sync_broker.subscribe() as queue:
+            while True:
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield msg
+                except asyncio.TimeoutError:
+                    yield f"event: ping\ndata: {{\"version\": {sync_broker.version}}}\n\n"
 
     return StreamingResponse(
         event_generator(),

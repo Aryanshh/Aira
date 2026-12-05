@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
+import { useLiveSync } from "@/lib/use-live-sync";
 import {
   isSosSirenPlaying,
   startContinuousSosSiren,
@@ -118,25 +119,27 @@ export default function SosManagementPage() {
     };
   }, []);
 
-  const fetchContacts = React.useCallback(async () => {
+  const fetchContacts = React.useCallback(async (silent = false) => {
     if (!selectedElder) return;
-    setLoadingContacts(true);
-    setContactError(null);
+    if (!silent) {
+      setLoadingContacts(true);
+      setContactError(null);
+    }
     try {
       const res = await fetch(`/api/v1/elders/${selectedElder.id}/contacts`);
       if (!res.ok) throw new Error(t("fetchContactsFailed"));
       const data = await res.json();
       setContacts(data);
     } catch (err) {
-      setContactError(err instanceof Error ? err.message : t("fetchContactsFailed"));
+      if (!silent) setContactError(err instanceof Error ? err.message : t("fetchContactsFailed"));
     } finally {
-      setLoadingContacts(false);
+      if (!silent) setLoadingContacts(false);
     }
   }, [selectedElder, t]);
 
-  const fetchHistory = React.useCallback(async () => {
+  const fetchHistory = React.useCallback(async (silent = false) => {
     if (!selectedElder) return;
-    setLoadingHistory(true);
+    if (!silent) setLoadingHistory(true);
     try {
       const res = await fetch(`/api/v1/elders/${selectedElder.id}/sos`);
       if (res.ok) {
@@ -146,14 +149,26 @@ export default function SosManagementPage() {
     } catch {
       // Ignore background network error
     } finally {
-      setLoadingHistory(false);
+      if (!silent) setLoadingHistory(false);
     }
   }, [selectedElder]);
 
   React.useEffect(() => {
-    fetchContacts();
-    fetchHistory();
+    fetchContacts(false);
+    fetchHistory(false);
   }, [fetchContacts, fetchHistory]);
+
+  useLiveSync(
+    () => {
+      fetchContacts(true);
+      fetchHistory(true);
+    },
+    {
+      eventTypes: ["sos_updated", "contact_updated", "profile_updated"],
+      intervalMs: 2500,
+      enabled: Boolean(selectedElder),
+    }
+  );
 
   // Open modal for Add
   const handleOpenAddModal = () => {

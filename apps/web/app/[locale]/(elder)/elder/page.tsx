@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { AiraLogo } from "@/components/aira-logo";
 import { MedicineAlarmBanner } from "@/components/medicine-alarm-banner";
+import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
 import {
   isSosSirenPlaying,
   playMedicineChime,
@@ -264,6 +265,21 @@ export default function ElderSimpleViewPage() {
         const cachedContacts = localStorage.getItem("aira_elder_contacts");
         if (cachedContacts) setContacts(JSON.parse(cachedContacts));
       }
+
+      // 4. Active SOS status (hard sync with caregiver resolve & Pi hardware triggers)
+      const sosRes = await fetch("/api/v1/elders/me/sos/active");
+      if (sosRes.ok) {
+        const sosData = await sosRes.json();
+        const isActiveNow = Boolean(sosData && sosData.status === "active");
+        setSosActive((wasActive) => {
+          if (isActiveNow && !wasActive) {
+            startContinuousSosSiren();
+          } else if (!isActiveNow && wasActive) {
+            stopSosSiren();
+          }
+          return isActiveNow;
+        });
+      }
     } catch {
       // Load offline fallback cache
       const cachedProf = localStorage.getItem("aira_elder_profile");
@@ -279,33 +295,12 @@ export default function ElderSimpleViewPage() {
 
   React.useEffect(() => {
     fetchElderData();
-    const pollInterval = setInterval(() => {
-      fetchElderData();
-    }, 3000);
-
-    const handleProfileUpdate = () => {
-      fetchElderData();
-    };
-    window.addEventListener("aira:profile-updated", handleProfileUpdate);
-
-    let bc: BroadcastChannel | null = null;
-    try {
-      bc = new BroadcastChannel("aira_sync");
-      bc.onmessage = (event) => {
-        if (event.data?.type === "profile_updated") {
-          fetchElderData();
-        }
-      };
-    } catch {
-      // Ignored
-    }
-
-    return () => {
-      clearInterval(pollInterval);
-      window.removeEventListener("aira:profile-updated", handleProfileUpdate);
-      if (bc) bc.close();
-    };
   }, [fetchElderData]);
+
+  useLiveSync(fetchElderData, {
+    eventTypes: ["profile_updated", "dose_updated", "medicine_updated", "contact_updated", "sos_updated"],
+    intervalMs: 2500,
+  });
 
   // Clean up sirens when navigating away
   React.useEffect(() => {
@@ -345,16 +340,7 @@ export default function ElderSimpleViewPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text_size: newSize }),
         });
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("aira:profile-updated"));
-          try {
-            const bc = new BroadcastChannel("aira_sync");
-            bc.postMessage({ type: "profile_updated" });
-            bc.close();
-          } catch {
-            // Ignored
-          }
-        }
+        emitLocalSync("profile_updated");
       } catch {
         // Ignored
       }
@@ -371,16 +357,7 @@ export default function ElderSimpleViewPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ language: targetLocale }),
         });
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("aira:profile-updated"));
-          try {
-            const bc = new BroadcastChannel("aira_sync");
-            bc.postMessage({ type: "profile_updated" });
-            bc.close();
-          } catch {
-            // Ignored
-          }
-        }
+        emitLocalSync("profile_updated");
       } catch {
         // Ignored
       }
@@ -432,6 +409,7 @@ export default function ElderSimpleViewPage() {
     try {
       const res = await fetch(`/api/v1/doses/${doseId}/take`, { method: "POST" });
       if (!res.ok) fetchElderData(); // revert on failure
+      else emitLocalSync("dose_updated", profile?.id, { dose_id: doseId, status: "taken" });
     } catch {
       // Queue on network failure
       const queue = JSON.parse(localStorage.getItem("aira_offline_dose_queue") || "[]");
@@ -462,6 +440,7 @@ export default function ElderSimpleViewPage() {
     try {
       const res = await fetch(`/api/v1/doses/${doseId}/undo`, { method: "POST" });
       if (!res.ok) fetchElderData();
+      else emitLocalSync("dose_updated", profile?.id, { dose_id: doseId, status: "scheduled" });
     } catch {
       const queue = JSON.parse(localStorage.getItem("aira_offline_dose_queue") || "[]");
       queue.push({ doseId, action: "undo" });
@@ -528,6 +507,7 @@ export default function ElderSimpleViewPage() {
       const res = await fetch("/api/v1/elders/me/sos", { method: "POST" });
       if (res.ok) {
         setSosActive(true);
+        emitLocalSync("sos_updated", profile?.id, { status: "active" });
       } else {
         setSosOfflineAlert(true);
       }

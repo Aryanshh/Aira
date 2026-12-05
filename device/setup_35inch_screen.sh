@@ -106,7 +106,7 @@ cat << EOF > "${AUTOSTART_DIR}/aira-screen.desktop"
 Type=Application
 Name=AIRA 3.5-inch Tabletop Screen
 Comment=AIRA Elder Companion Touchscreen
-Exec=/usr/bin/python3 ${USER_HOME}/Aira/device/aira_screen.py --fullscreen
+Exec=/usr/bin/python3 ${USER_HOME}/Aira/device/aira_screen.py --half-screen
 Terminal=false
 StartupNotify=false
 EOF

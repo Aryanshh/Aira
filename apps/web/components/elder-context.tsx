@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
 
 export interface ElderSummary {
   id: string;
@@ -92,17 +93,7 @@ export function ElderProvider({ children }: { children: React.ReactNode }) {
           setElders((prev) =>
             prev.map((e) => (e.id === elderId ? { ...e, ...updated } : e))
           );
-          // Broadcast to other tabs & windows
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("aira:profile-updated", { detail: updated }));
-            try {
-              const bc = new BroadcastChannel("aira_sync");
-              bc.postMessage({ type: "profile_updated", elderId, data: updated });
-              bc.close();
-            } catch {
-              // BroadcastChannel might not be supported everywhere
-            }
-          }
+          emitLocalSync("profile_updated", elderId, { data: updated });
           await refreshElders(true);
           return true;
         }
@@ -116,36 +107,14 @@ export function ElderProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     refreshElders(false);
-
-    // Continuous 3-second background polling for live profile sync
-    const pollTimer = setInterval(() => {
-      refreshElders(true);
-    }, 3000);
-
-    // Cross-tab and window event listener
-    const handleProfileUpdate = () => {
-      refreshElders(true);
-    };
-    window.addEventListener("aira:profile-updated", handleProfileUpdate);
-
-    let bc: BroadcastChannel | null = null;
-    try {
-      bc = new BroadcastChannel("aira_sync");
-      bc.onmessage = (event) => {
-        if (event.data?.type === "profile_updated") {
-          refreshElders(true);
-        }
-      };
-    } catch {
-      // Ignored
-    }
-
-    return () => {
-      clearInterval(pollTimer);
-      window.removeEventListener("aira:profile-updated", handleProfileUpdate);
-      if (bc) bc.close();
-    };
   }, [refreshElders]);
+
+  useLiveSync(
+    () => {
+      refreshElders(true);
+    },
+    { eventTypes: ["profile_updated", "team_updated"], intervalMs: 3000 }
+  );
 
   const selectElder = (id: string) => {
     setSelectedElderId(id);

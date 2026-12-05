@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.errors import ForbiddenError
+from app.core.events import publish_sync_event
 from app.models.user import User
 from app.routers.deps import CurrentActor, get_current_actor, get_current_user
 from app.schemas.medicine import (
@@ -50,7 +51,10 @@ async def create_medicine(
     """Create a new scheduled or as-needed medicine (MED-1 to MED-4, MED-8)."""
     service = MedicineService(db)
     medicine, warning = await service.create_medicine(elder_id, current_user, payload)
-    return await service.get_medicine(elder_id, medicine.id, current_user)
+    res = await service.get_medicine(elder_id, medicine.id, current_user)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
+    return res
 
 
 @router.get("/elders/{elder_id}/medicines/check-duplicate", response_model=DuplicateCheckResponse)
@@ -89,7 +93,10 @@ async def update_medicine(
 ) -> MedicineResponse:
     """Update medicine fields or schedule (MED-6). Past doses never change."""
     service = MedicineService(db)
-    return await service.update_medicine(elder_id, medicine_id, current_user, payload)
+    res = await service.update_medicine(elder_id, medicine_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
+    return res
 
 
 @router.post("/elders/{elder_id}/medicines/{medicine_id}/pause", status_code=status.HTTP_200_OK)
@@ -104,6 +111,8 @@ async def pause_medicine(
     service = MedicineService(db)
     paused_until = payload.paused_until if payload else None
     await service.pause_medicine(elder_id, medicine_id, current_user, paused_until)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
     return {"message": "Medicine schedule paused."}
 
 
@@ -117,6 +126,8 @@ async def resume_medicine(
     """Resume paused medicine schedule (MED-5)."""
     service = MedicineService(db)
     await service.resume_medicine(elder_id, medicine_id, current_user)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
     return {"message": "Medicine schedule resumed."}
 
 
@@ -130,6 +141,8 @@ async def end_medicine(
     """End medicine (MED-7). Keeps history, removes future doses."""
     service = MedicineService(db)
     await service.end_medicine(elder_id, medicine_id, current_user)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
     return {"message": "Medicine ended."}
 
 
@@ -171,7 +184,10 @@ async def mark_dose_taken(
 ) -> DoseInstanceResponse:
     """Mark dose as taken (Section 2.2: Elder own or Caregiver on behalf). Starts 10-min undo window."""
     service = MedicineService(db)
-    return await service.mark_dose_taken(dose_id, actor)
+    res = await service.mark_dose_taken(dose_id, actor)
+    await db.commit()
+    publish_sync_event("dose_updated", res.elder_id, {"dose_id": str(dose_id), "status": res.status})
+    return res
 
 
 @router.post("/doses/{dose_id}/undo", response_model=DoseInstanceResponse)
@@ -182,7 +198,10 @@ async def undo_dose_taken(
 ) -> DoseInstanceResponse:
     """Undo a dose marked taken within the 10-minute window (Section 8.3)."""
     service = MedicineService(db)
-    return await service.undo_dose_taken(dose_id, actor)
+    res = await service.undo_dose_taken(dose_id, actor)
+    await db.commit()
+    publish_sync_event("dose_updated", res.elder_id, {"dose_id": str(dose_id), "status": res.status})
+    return res
 
 
 @router.post("/doses/{dose_id}/skip", response_model=DoseInstanceResponse)
@@ -195,7 +214,10 @@ async def mark_dose_skipped(
     """Mark dose as skipped (Section 2.2: Caregiver only)."""
     service = MedicineService(db)
     reason = payload.reason if payload else None
-    return await service.mark_dose_skipped(dose_id, actor, reason)
+    res = await service.mark_dose_skipped(dose_id, actor, reason)
+    await db.commit()
+    publish_sync_event("dose_updated", res.elder_id, {"dose_id": str(dose_id), "status": res.status})
+    return res
 
 
 # --- Refill & Stock Ledger Endpoints (STK-1 to STK-5) ---
@@ -211,7 +233,10 @@ async def record_medicine_refill(
 ) -> MedicineResponse:
     """Record a medicine refill event (STK-2, STK-5). Increases stock ledger."""
     service = MedicineService(db)
-    return await service.record_refill(elder_id, medicine_id, current_user, payload)
+    res = await service.record_refill(elder_id, medicine_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
+    return res
 
 
 @router.post("/elders/{elder_id}/medicines/{medicine_id}/stock-adjust", response_model=MedicineResponse)
@@ -224,7 +249,10 @@ async def adjust_medicine_stock(
 ) -> MedicineResponse:
     """Manually adjust medicine stock quantity (STK-2, STK-5)."""
     service = MedicineService(db)
-    return await service.adjust_stock(elder_id, medicine_id, current_user, payload)
+    res = await service.adjust_stock(elder_id, medicine_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
+    return res
 
 
 @router.get(

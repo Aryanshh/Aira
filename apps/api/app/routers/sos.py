@@ -1,11 +1,12 @@
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Body, Depends, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.errors import ForbiddenError
+from app.core.events import publish_sync_event
 from app.models.user import User
 from app.routers.deps import CurrentActor, get_current_actor, get_current_user
 from app.schemas.sos import (
@@ -61,7 +62,10 @@ async def create_emergency_contact(
 ) -> ContactResponse:
     """Create an emergency contact with escalation order (CON-2)."""
     service = SosService(db)
-    return await service.create_contact(elder_id, current_user, payload)
+    res = await service.create_contact(elder_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("contact_updated", elder_id)
+    return res
 
 
 @router.patch("/elders/{elder_id}/contacts/{contact_id}", response_model=ContactResponse)
@@ -74,7 +78,10 @@ async def update_emergency_contact(
 ) -> ContactResponse:
     """Update contact details or escalation order (CON-3)."""
     service = SosService(db)
-    return await service.update_contact(elder_id, contact_id, current_user, payload)
+    res = await service.update_contact(elder_id, contact_id, current_user, payload)
+    await db.commit()
+    publish_sync_event("contact_updated", elder_id)
+    return res
 
 
 @router.delete("/elders/{elder_id}/contacts/{contact_id}", status_code=status.HTTP_200_OK)
@@ -87,6 +94,8 @@ async def delete_emergency_contact(
     """Delete an emergency contact (CON-4). Prevents deleting last contact."""
     service = SosService(db)
     await service.delete_contact(elder_id, contact_id, current_user)
+    await db.commit()
+    publish_sync_event("contact_updated", elder_id)
     return {"message": "Emergency contact deleted."}
 
 
@@ -99,7 +108,10 @@ async def reorder_emergency_contacts(
 ) -> List[ContactResponse]:
     """Reorder escalation sequence for emergency contacts (CON-5)."""
     service = SosService(db)
-    return await service.reorder_contacts(elder_id, current_user, payload.contact_ids)
+    res = await service.reorder_contacts(elder_id, current_user, payload.contact_ids)
+    await db.commit()
+    publish_sync_event("contact_updated", elder_id)
+    return res
 
 
 class ContactMessagePayload(BaseModel):
@@ -147,17 +159,37 @@ async def initiate_contact_call(
 # --- SOS Endpoints (SOS-1 to SOS-6) ---
 
 
-@router.post("/elders/me/sos", response_model=SosEventResponse, status_code=status.HTTP_201_CREATED)
-async def trigger_current_elder_sos(
+class ElderSosTriggerPayload(BaseModel):
+    source: str = "web"
+
+
+@router.get("/elders/me/sos/active", response_model=Optional[SosEventResponse])
+async def get_current_elder_active_sos(
     actor: CurrentActor = Depends(get_current_actor),
     db: AsyncSession = Depends(get_db),
-) -> SosEventResponse:
-    """Trigger emergency SOS alert from the elder's device (ELD-V4, SOS-1)."""
+) -> Optional[SosEventResponse]:
+    """Fetch active SOS event for the currently signed-in elder or hardware node."""
     if not actor.is_elder or not actor.elder_id:
         raise ForbiddenError(detail="Only authenticated elders can access this endpoint.")
     service = SosService(db)
-    event = await service.trigger_sos(actor.elder_id, actor, source="web")
+    return await service.get_active_sos(actor.elder_id)
+
+
+@router.post("/elders/me/sos", response_model=SosEventResponse, status_code=status.HTTP_201_CREATED)
+async def trigger_current_elder_sos(
+    payload: Optional[ElderSosTriggerPayload] = Body(default=None),
+    actor: CurrentActor = Depends(get_current_actor),
+    db: AsyncSession = Depends(get_db),
+) -> SosEventResponse:
+    """Trigger emergency SOS alert from the elder's device or hardware (ELD-V4, SOS-1)."""
+    if not actor.is_elder or not actor.elder_id:
+        raise ForbiddenError(detail="Only authenticated elders can access this endpoint.")
+    service = SosService(db)
+    src = payload.source if payload and payload.source else "web"
+    event = await service.trigger_sos(actor.elder_id, actor, source=src)
     res = await service.get_active_sos(actor.elder_id)
+    await db.commit()
+    publish_sync_event("sos_updated", actor.elder_id, {"status": "active", "source": src})
     return res or SosEventResponse(
         id=event.id,
         elder_id=event.elder_id,
@@ -183,6 +215,8 @@ async def trigger_emergency_sos(
         payload.elder_id, actor, payload.source, payload.client_event_id
     )
     res = await service.get_active_sos(payload.elder_id)
+    await db.commit()
+    publish_sync_event("sos_updated", payload.elder_id, {"status": "active", "source": payload.source})
     return res or SosEventResponse(
         id=event.id,
         elder_id=event.elder_id,
@@ -227,6 +261,8 @@ async def acknowledge_emergency_sos(
     """Acknowledge an active SOS, pausing the escalation loop (SOS-4)."""
     service = SosService(db)
     await service.acknowledge_sos(event_id, contact_id)
+    await db.commit()
+    publish_sync_event("sos_updated", None, {"status": "acknowledged", "event_id": str(event_id)})
     return {"message": "SOS alert acknowledged."}
 
 
@@ -240,4 +276,7 @@ async def resolve_emergency_sos(
     """Mark an active SOS as handled/resolved (SOS-4). Dismisses live banner."""
     service = SosService(db)
     note = payload.note if payload else None
-    return await service.resolve_sos(event_id, current_user, note)
+    res = await service.resolve_sos(event_id, current_user, note)
+    await db.commit()
+    publish_sync_event("sos_updated", res.elder_id, {"status": "resolved", "event_id": str(event_id)})
+    return res

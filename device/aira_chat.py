@@ -77,17 +77,21 @@ try:
     from aira_client import (
         AiraApiClient,
         DEFAULT_API_URL,
+        consume_touch_stop,
         consume_touch_wake,
         get_api_client,
         load_aira_env,
+        set_recording_state,
         wait_for_internet_and_backend,
     )
 except ImportError:
     AiraApiClient = None  # type: ignore
     DEFAULT_API_URL = "https://aira-api.onrender.com"
+    consume_touch_stop = lambda: False  # noqa: E731
     consume_touch_wake = lambda: False  # noqa: E731
     get_api_client = None  # type: ignore
     load_aira_env = lambda: []  # noqa: E731
+    set_recording_state = lambda active: None  # noqa: E731
     wait_for_internet_and_backend = lambda *a, **kw: False  # noqa: E731
 
 # Load .env configuration immediately so defaults (Vosk model, API URL, keys) resolve cleanly
@@ -203,17 +207,41 @@ def poll_terminal_trigger() -> str | None:
         else:
             import msvcrt
             if msvcrt.kbhit():
-                ch = msvcrt.getch()
-                if ch in (b"\r", b"\n", b" "):
+                ch = msvcrt.getwch()
+                if ch in ("\r", "\n", " "):
                     return ""
+                if ch in ("\x00", "\xe0"):
+                    # Discard extended scan code (arrow keys, etc.)
+                    if msvcrt.kbhit():
+                        msvcrt.getwch()
+                    return None
+                sys.stdout.write(ch)
+                sys.stdout.flush()
+                rest = sys.stdin.readline()
+                return (ch + rest).strip()
     except Exception:
         pass
     return None
 
 
 def check_manual_wake_trigger() -> bool:
-    """Non-blocking check if user pressed Enter in an attached terminal."""
-    return poll_terminal_trigger() is not None
+    """Non-blocking check if user pressed Enter/Space in an attached terminal."""
+    try:
+        if not sys.stdin or not sys.stdin.isatty():
+            return False
+        if sys.platform != "win32":
+            import select
+            if sys.stdin in select.select([sys.stdin], [], [], 0.0)[0]:
+                sys.stdin.readline()
+                return True
+        else:
+            import msvcrt
+            if msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                return ch in ("\r", "\n", " ")
+    except Exception:
+        pass
+    return False
 
 
 def ensure_alsa_mic_volume() -> None:
@@ -620,9 +648,11 @@ def record_speech_push_to_talk(
         callback=callback,
     )
 
-    # Flush lingering Enter keys
+    # Flush lingering Enter keys and stop signals, and publish active recording state
     while check_manual_wake_trigger():
         pass
+    consume_touch_stop()
+    set_recording_state(True)
 
     recorded_frames: list[bytes] = []
     speech_started = False
@@ -634,7 +664,7 @@ def record_speech_push_to_talk(
     baseline_noise_rms = 220.0
 
     print("\n🔴 RECORDING (High-Sensitivity Boya Mode)... Speak naturally in Hindi/English")
-    print("   👉 Tip: Press [Enter] anytime to finish speaking.\n")
+    print("   👉 Tip: Press [Enter] (or tap '⏹️ भेजें') anytime to finish speaking & get your answer.\n")
 
     stream.start()
     try:
@@ -671,8 +701,8 @@ def record_speech_push_to_talk(
 
         while time.time() - start_time < max_duration:
             now = time.time()
-            if now - start_time > 0.4 and check_manual_wake_trigger():
-                print("\n⏹️  [Enter pressed — Finished recording]")
+            if now - start_time > 0.35 and (check_manual_wake_trigger() or consume_touch_stop()):
+                print("\n⏹️  [Enter pressed — Finished speaking, generating answer...]")
                 break
 
             # Don't hang full 16s if user stayed silent
@@ -718,6 +748,8 @@ def record_speech_push_to_talk(
                     print("\n⏹️  [Speech finished]")
                     break
     finally:
+        set_recording_state(False)
+        consume_touch_stop()
         stream.stop()
         stream.close()
 
@@ -1024,32 +1056,55 @@ class MedicineAlarmDaemon:
         self.running = False
         self.last_reminded: Dict[str, float] = {}  # dose_id -> timestamp
         self.thread: Optional[threading.Thread] = None
+        self._wake_event = threading.Event()
+        self._last_announced_sos_id: Optional[str] = None
 
     def start(self) -> None:
         self.running = True
+        self.api_client.start_live_stream(on_event=self._on_live_sync_event)
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
 
     def stop(self) -> None:
         self.running = False
+        self._wake_event.set()
+        self.api_client.stop_live_stream()
+
+    def _on_live_sync_event(self, evt: Dict[str, Any]) -> None:
+        """Called immediately when FastAPI SSE pushes any change from web or another device."""
+        evt_type = evt.get("type")
+        if evt_type == "sos_updated" and evt.get("status") == "active":
+            src = evt.get("source", "")
+            sos_id = str(evt.get("version") or evt.get("timestamp") or "")
+            if src not in ("voice_hardware", "35inch_screen") and sos_id != self._last_announced_sos_id:
+                self._last_announced_sos_id = sos_id
+                elder_name = self.api_client.get_preferred_name()
+                msg = f"सावधान {elder_name}! वेब ऐप पर आपातकाल अलर्ट (SOS) सक्रिय हुआ है।"
+                print(f"\n🚨 [Live SSE SOS]: {msg}")
+                threading.Thread(
+                    target=lambda: speak_aira(msg, voice=self.voice, sink=self.sink),
+                    daemon=True,
+                ).start()
+        self._wake_event.set()
 
     def _run_loop(self) -> None:
         loop_count = 0
         while self.running:
             try:
                 loop_count += 1
-                # Bi-directional sync: full sync (profile, contacts, doses) every 40s, doses every 20s
-                if loop_count % 2 == 0:
+                # Hard real-time sync: SSE pushes instant updates, fallback refreshes doses+SOS every 4s and full sync every 16s
+                if loop_count % 4 == 0:
                     self.api_client.sync_all()
                 else:
                     self.api_client.fetch_doses()
+                    self.api_client.fetch_active_sos()
 
                 now = datetime.datetime.now()
                 now_ts = now.timestamp()
                 elder_name = self.api_client.get_preferred_name()
 
                 # Check today's doses
-                for dose in self.api_client.doses_cache:
+                for dose in list(self.api_client.doses_cache):
                     if dose.get("status") != "scheduled":
                         continue
 
@@ -1091,7 +1146,8 @@ class MedicineAlarmDaemon:
             except Exception as e:
                 print(f"⚠️ [Alarm Daemon Note]: {e}", file=sys.stderr)
 
-            time.sleep(20)
+            self._wake_event.wait(timeout=4.0)
+            self._wake_event.clear()
 
     def _trigger_medicine_alarm(self, dose: Dict[str, Any], elder_name: str, is_reprompt: bool) -> None:
         """Executes the 3-in-1 alarm & confirmation interaction under exclusive mic lock."""
@@ -1479,6 +1535,11 @@ def run_chat_loop(
     print(f"   Interaction  : {interaction_desc}")
     print("=" * 68 + "\n")
 
+    # Clear any leftover touch/stop flags from previous runs
+    consume_touch_wake()
+    consume_touch_stop()
+    set_recording_state(False)
+
     # Step 2: Start background medicine alarm daemon
     alarm_daemon = MedicineAlarmDaemon(
         api_client=client,
@@ -1517,9 +1578,9 @@ def run_chat_loop(
                 speak_aira(reply, voice=voice, sink=sink)
                 continue
 
-            # action == "voice_wake": speak short ack if woken hands-free, then record query
+            # action == "voice_wake": speak short ack (for wake word/touch/Enter), then record query
             with _mic_lock:
-                if payload.startswith("Wake word") or payload == "Touchscreen button":
+                if payload.startswith("Wake word") or payload in ("Touchscreen button", "Enter key"):
                     ack_prompt = "हाँ जी, बताइए?" if voice in ("swara", "priyamvada", "espeak-hi") else "Yes, I'm listening!"
                     print(f"🗣️  AIRA: \"{ack_prompt}\"")
                     speak_aira(ack_prompt, voice=voice, sink=sink)

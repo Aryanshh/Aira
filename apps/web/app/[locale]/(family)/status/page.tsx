@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { useElder } from "@/components/elder-context";
+import { useLiveSync } from "@/lib/use-live-sync";
 import { AiraLogo } from "@/components/aira-logo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -123,12 +124,20 @@ export default function StatusDashboardPage() {
     Promise.all([fetchDayData(), fetchWeekData(), fetchMonthData()]).finally(() => {
       setLoading(false);
     });
-    const pollInterval = setInterval(() => {
+  }, [selectedElder, fetchDayData, fetchWeekData, fetchMonthData]);
+
+  useLiveSync(
+    () => {
       fetchDayData();
       fetchWeekData();
-    }, 4000);
-    return () => clearInterval(pollInterval);
-  }, [selectedElder, fetchDayData, fetchWeekData, fetchMonthData]);
+      fetchMonthData();
+    },
+    {
+      eventTypes: ["dose_updated", "medicine_updated", "profile_updated"],
+      intervalMs: 2500,
+      enabled: Boolean(selectedElder),
+    }
+  );
 
   const changeMonth = (delta: number) => {
     let nextMonth = currentMonth + delta;

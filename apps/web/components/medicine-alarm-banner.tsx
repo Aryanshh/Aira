@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Bell, BellOff, CheckCircle2, Clock, Pill, Volume2, VolumeX, X } from "lucide-react";
 
 import { ElderContext } from "@/components/elder-context";
+import { emitLocalSync, useLiveSync } from "@/lib/use-live-sync";
 import {
   getAudioContext,
   isMedicineAlarmPlaying,
@@ -53,59 +54,72 @@ export function MedicineAlarmBanner() {
     };
   }, []);
 
-  // Periodic check for due medicines (every 20 seconds)
-  React.useEffect(() => {
-    const checkDueMedicines = async () => {
-      try {
-        const url = selectedElder
-          ? `/api/v1/elders/${selectedElder.id}/doses`
-          : `/api/v1/elders/me/doses`;
-        const res = await fetch(url);
-        if (!res.ok) return;
-        const doses = await res.json();
-        if (!Array.isArray(doses)) return;
+  const checkDueMedicines = React.useCallback(async () => {
+    try {
+      const url = selectedElder
+        ? `/api/v1/elders/${selectedElder.id}/doses`
+        : `/api/v1/elders/me/doses`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const doses = await res.json();
+      if (!Array.isArray(doses)) return;
 
-        const now = new Date();
-        const currentHour = now.getHours();
-        const currentMinute = now.getMinutes();
-        const currentTimeMinutes = currentHour * 60 + currentMinute;
-
-        for (const dose of doses) {
-          if (dose.status !== "scheduled") continue;
-          if (handledIdsRef.current.has(dose.id)) continue;
-
-          // Check if snoozed
-          const snoozeExpiry = snoozedIds[dose.id];
-          if (snoozeExpiry && Date.now() < snoozeExpiry) continue;
-
-          const [dHour, dMinute] = (dose.scheduled_time || "08:00").split(":").map(Number);
-          const doseTimeMinutes = dHour * 60 + dMinute;
-
-          // Alarm triggers if current time matches dose time or is within 25 minutes after
-          const timeDiff = currentTimeMinutes - doseTimeMinutes;
-          if (timeDiff >= 0 && timeDiff <= 25) {
-            setActiveAlarm({
-              id: dose.id,
-              medicine_name: dose.medicine_name,
-              dose_label: dose.dose_label,
-              instructions: dose.instructions,
-              scheduled_time: dose.scheduled_time,
-              color_tag: dose.color_tag,
-              isTest: false,
-            });
-            startContinuousMedicineAlarm();
-            break;
-          }
+      // Auto-dismiss ringing alarm immediately if elder confirmed on hardware or another screen
+      setActiveAlarm((curr) => {
+        if (!curr || curr.isTest) return curr;
+        const latest = doses.find((d: { id: string; status: string }) => d.id === curr.id);
+        if (!latest || latest.status !== "scheduled") {
+          stopMedicineAlarm();
+          return null;
         }
-      } catch {
-        // Ignored
-      }
-    };
+        return curr;
+      });
 
-    checkDueMedicines();
-    const interval = setInterval(checkDueMedicines, 20000);
-    return () => clearInterval(interval);
+      const now = new Date();
+      const currentHour = now.getHours();
+      const currentMinute = now.getMinutes();
+      const currentTimeMinutes = currentHour * 60 + currentMinute;
+
+      for (const dose of doses) {
+        if (dose.status !== "scheduled") continue;
+        if (handledIdsRef.current.has(dose.id)) continue;
+
+        // Check if snoozed
+        const snoozeExpiry = snoozedIds[dose.id];
+        if (snoozeExpiry && Date.now() < snoozeExpiry) continue;
+
+        const [dHour, dMinute] = (dose.scheduled_time || "08:00").split(":").map(Number);
+        const doseTimeMinutes = dHour * 60 + dMinute;
+
+        // Alarm triggers if current time matches dose time or is within 25 minutes after
+        const timeDiff = currentTimeMinutes - doseTimeMinutes;
+        if (timeDiff >= 0 && timeDiff <= 25) {
+          setActiveAlarm({
+            id: dose.id,
+            medicine_name: dose.medicine_name,
+            dose_label: dose.dose_label,
+            instructions: dose.instructions,
+            scheduled_time: dose.scheduled_time,
+            color_tag: dose.color_tag,
+            isTest: false,
+          });
+          startContinuousMedicineAlarm();
+          break;
+        }
+      }
+    } catch {
+      // Ignored
+    }
   }, [selectedElder, snoozedIds]);
+
+  React.useEffect(() => {
+    checkDueMedicines();
+  }, [checkDueMedicines]);
+
+  useLiveSync(checkDueMedicines, {
+    eventTypes: ["dose_updated", "medicine_updated"],
+    intervalMs: 3000,
+  });
 
   // Clean up alarm sound when unmounted
   React.useEffect(() => {
@@ -145,6 +159,7 @@ export function MedicineAlarmBanner() {
       if (!activeAlarm.isTest) {
         try {
           await fetch(`/api/v1/doses/${activeAlarm.id}/take`, { method: "POST" });
+          emitLocalSync("dose_updated", selectedElder?.id, { dose_id: activeAlarm.id, status: "taken" });
         } catch {
           // Ignored
         }
