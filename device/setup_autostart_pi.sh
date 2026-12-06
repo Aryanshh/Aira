@@ -124,9 +124,9 @@ table.insert(bluez_monitor.rules, {
 EOF
 echo "✅ Configured WirePlumber Bluetooth speaker stay-awake rules"
 
-# Install optional GPIO push-button packages on Raspberry Pi OS (non-fatal)
+# Install optional GPIO push-button & low-latency mpg123 audio decoder packages on Pi OS (non-fatal)
 if command -v apt-get >/dev/null 2>&1; then
-  sudo apt-get install -y -qq python3-gpiozero python3-rpi-lgpio >/dev/null 2>&1 || true
+  sudo apt-get install -y -qq python3-gpiozero python3-rpi-lgpio mpg123 >/dev/null 2>&1 || true
 fi
 
 # 3. Check Vosk Wake-Word Model for hands-free 'Hey Aira'

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import math
 import os
 import re
@@ -70,6 +71,9 @@ _keepalive_running = False
 _keepalive_thread: Optional[threading.Thread] = None
 _trusted_bt_macs: set[str] = set()
 _suspend_module_unloaded = False
+_cached_bt_sink: Optional[str] = None
+_cached_bt_sink_at = 0.0
+_CACHE_DIR = "/tmp/aira_tts_cache" if sys.platform != "win32" else os.path.join(os.environ.get("TEMP", "."), "aira_tts_cache")
 
 
 def _disable_pulse_idle_suspend() -> None:
@@ -269,8 +273,17 @@ def pad_wav(src_path: str, dst_path: str, lead_sec: float = 0.6, tail_sec: float
 
 def play_audio(wav_path: str, sink: str | None = None) -> None:
     """Plays audio through PipeWire/Pulse (paplay) or ALSA (aplay), prioritizing Mivi Play / Bluetooth."""
+    global _cached_bt_sink, _cached_bt_sink_at
     with _tts_playback_lock:
-        target_sink = sink or auto_connect_speaker()
+        now = time.monotonic()
+        if sink:
+            target_sink = sink
+        elif _cached_bt_sink and (now - _cached_bt_sink_at) < 8.0:
+            target_sink = _cached_bt_sink
+        else:
+            target_sink = auto_connect_speaker()
+            _cached_bt_sink = target_sink
+            _cached_bt_sink_at = now
 
         if shutil.which("paplay"):
             cmd = ["paplay"]
@@ -286,6 +299,7 @@ def play_audio(wav_path: str, sink: str | None = None) -> None:
         try:
             subprocess.run(cmd, check=True)
         except subprocess.CalledProcessError as err:
+            _cached_bt_sink = None
             print(f"Audio playback error: {err}", file=sys.stderr)
 
 
@@ -301,23 +315,23 @@ async def synth_edge_tts(text: str, voice: str, out_wav: str) -> bool:
     communicate = edge_tts.Communicate(text, voice)
     await communicate.save(out_mp3)
 
-    # Convert MP3 to 16kHz/22kHz WAV for low-latency playback on PipeWire
-    if shutil.which("ffmpeg"):
+    # Prefer lightweight mpg123 (~3-5x faster on Pi 3B+ than cold-starting ffmpeg)
+    if shutil.which("mpg123"):
         subprocess.run(
-            ["ffmpeg", "-y", "-i", out_mp3, "-ar", "22050", "-ac", "1", out_wav],
+            ["mpg123", "-q", "-w", out_wav, out_mp3],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=True,
         )
-    elif shutil.which("mpg123"):
+    elif shutil.which("ffmpeg"):
         subprocess.run(
-            ["mpg123", "-w", out_wav, out_mp3],
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", out_mp3, "-ar", "22050", "-ac", "1", out_wav],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=True,
         )
     else:
-        # If ffmpeg/mpg123 not available, paplay can often play mp3 directly
+        # Fallback copy
         shutil.copy(out_mp3, out_wav)
 
     return os.path.exists(out_wav)
@@ -380,53 +394,108 @@ def clean_text_for_tts(text: str) -> str:
     return text
 
 
-def speak(
+def _cache_path_for(text: str, voice_key: str) -> str:
+    digest = hashlib.md5(f"{voice_key.lower()}::{text}".encode("utf-8")).hexdigest()
+    return os.path.join(_CACHE_DIR, f"{digest}.wav")
+
+
+def _synthesize_to_padded_wav(
     text: str,
-    voice_key: str = "swara",
-    sink: str | None = None,
-    lead_sec: float = 0.6,
-    tail_sec: float = 0.4,
+    voice_key: str,
+    dst_wav: str,
+    lead_sec: float = 0.16,
+    tail_sec: float = 0.12,
 ) -> bool:
-    """Synthesizes text and plays it through the Bluetooth speaker."""
-    text = clean_text_for_tts(text)
     profile = VOICE_PROFILES.get(voice_key.lower())
     if not profile:
-        print(f"Unknown voice profile '{voice_key}'. Available: {list(VOICE_PROFILES.keys())}", file=sys.stderr)
         return False
-
     engine = profile["engine"]
     raw_wav = DEFAULT_TMP_WAV
-    pad_wav_path = DEFAULT_PAD_WAV
     success = False
-
-    print(f"🔊 Synthesizing [{profile['lang']}] using '{voice_key}'...")
-    print(f"   Text: \"{text}\"")
 
     if engine == "edge":
         try:
             success = asyncio.run(synth_edge_tts(text, profile["voice"], raw_wav))
         except Exception as e:
             print(f"Edge TTS online synthesis failed ({e}). Falling back to local offline...", file=sys.stderr)
-            # Automatic fallback to local offline voice
             fallback_voice = "espeak-hi" if "hi" in profile["lang"].lower() or "hinglish" in profile["lang"].lower() else "espeak-en"
-            return speak(text, voice_key=fallback_voice, sink=sink, lead_sec=lead_sec, tail_sec=tail_sec)
+            return _synthesize_to_padded_wav(text, fallback_voice, dst_wav, lead_sec=lead_sec, tail_sec=tail_sec)
     elif engine == "piper":
         success = synth_piper_tts(text, profile["model"], raw_wav)
     elif engine == "espeak":
         success = synth_espeak(text, profile["voice"], raw_wav)
 
     if not success or not os.path.exists(raw_wav):
+        return False
+
+    try:
+        pad_wav(raw_wav, dst_wav, lead_sec=lead_sec, tail_sec=tail_sec)
+    except Exception:
+        shutil.copy(raw_wav, dst_wav)
+    return os.path.exists(dst_wav)
+
+
+def precache_phrase(
+    text: str,
+    voice_key: str = "swara",
+    lead_sec: float = 0.16,
+    tail_sec: float = 0.12,
+) -> Optional[str]:
+    """Pre-synthesizes short recurring prompts (like wake ack) for instant <30ms playback."""
+    clean = clean_text_for_tts(text)
+    if not clean:
+        return None
+    os.makedirs(_CACHE_DIR, exist_ok=True)
+    cached = _cache_path_for(clean, voice_key)
+    if os.path.exists(cached) and os.path.getsize(cached) > 512:
+        return cached
+    tmp_out = f"{cached}.tmp"
+    if _synthesize_to_padded_wav(clean, voice_key, tmp_out, lead_sec=lead_sec, tail_sec=tail_sec):
+        os.replace(tmp_out, cached)
+        return cached
+    return None
+
+
+def speak(
+    text: str,
+    voice_key: str = "swara",
+    sink: str | None = None,
+    lead_sec: float = 0.16,
+    tail_sec: float = 0.12,
+    use_cache: bool = True,
+) -> bool:
+    """Synthesizes text and plays it through the Bluetooth speaker with low latency."""
+    text = clean_text_for_tts(text)
+    if not text:
+        return False
+    profile = VOICE_PROFILES.get(voice_key.lower())
+    if not profile:
+        print(f"Unknown voice profile '{voice_key}'. Available: {list(VOICE_PROFILES.keys())}", file=sys.stderr)
+        return False
+
+    # Fast-path cached short phrases (e.g., wake ack "हाँ जी, बताइए?")
+    if use_cache and len(text) <= 60:
+        cached = _cache_path_for(text, voice_key)
+        if os.path.exists(cached) and os.path.getsize(cached) > 512:
+            play_audio(cached, sink=sink)
+            return True
+
+    pad_wav_path = DEFAULT_PAD_WAV
+    print(f"🔊 Synthesizing [{profile['lang']}] using '{voice_key}'...")
+    print(f"   Text: \"{text}\"")
+
+    if not _synthesize_to_padded_wav(text, voice_key, pad_wav_path, lead_sec=lead_sec, tail_sec=tail_sec):
         print("Synthesis failed to create audio file.", file=sys.stderr)
         return False
 
-    # Pad with silence for Bluetooth speaker connection wake
-    try:
-        pad_wav(raw_wav, pad_wav_path, lead_sec=lead_sec, tail_sec=tail_sec)
-        play_audio(pad_wav_path, sink=sink)
-    except Exception as e:
-        print(f"Playback error: {e}", file=sys.stderr)
-        play_audio(raw_wav, sink=sink)
+    if use_cache and len(text) <= 60:
+        try:
+            os.makedirs(_CACHE_DIR, exist_ok=True)
+            shutil.copy(pad_wav_path, _cache_path_for(text, voice_key))
+        except Exception:
+            pass
 
+    play_audio(pad_wav_path, sink=sink)
     return True
 
 

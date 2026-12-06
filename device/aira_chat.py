@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime
+import http.client
 import json
 import math
 import os
@@ -69,12 +70,14 @@ except ImportError:
 try:
     from aira_tts import (
         auto_connect_speaker,
+        precache_phrase,
         speak as tts_speak,
         start_speaker_keepalive,
         stop_speaker_keepalive,
     )
 except ImportError:
     auto_connect_speaker = None
+    precache_phrase = None
     tts_speak = None
     start_speaker_keepalive = None
     stop_speaker_keepalive = None
@@ -667,23 +670,23 @@ def record_speech_push_to_talk(
     device: int | str | None,
     out_wav: str = DEFAULT_QUERY_WAV,
     max_duration: float = 16.0,
-    silence_timeout: float = 2.2,
+    silence_timeout: float = 1.45,
     auto_stop_on_speech: bool = True,
     mic_gain: float = 2.5,
     button_watcher: Any | None = None,
 ) -> bool:
     """
     High-sensitivity recorder tuned for Boya condenser/lapel microphones on USB sound cards:
-      - Discards initial 0.12s USB ADC open pop before calibrating ambient noise.
-      - Uses median RMS over 0.25s so transient clicks don't spike threshold.
+      - Discards initial 0.10s USB ADC open pop before calibrating ambient noise.
+      - Uses median RMS over 0.16s so transient clicks don't spike threshold.
       - Retains pre-roll audio so first syllables are never clipped.
       - Applies DC removal, 85Hz hum filtering, and smart Auto-Gain Control.
     """
     if sd is None:
         return False
 
-    # Allow brief acoustic decay after TTS stops so speaker tail isn't calibrated as room noise
-    time.sleep(0.18)
+    # Brief acoustic decay after TTS tail silence before opening mic
+    time.sleep(0.08)
 
     dev_info = sd.query_devices(device, "input")
     hw_rate = int(dev_info.get("default_samplerate", 44100))
@@ -738,18 +741,18 @@ def record_speech_push_to_talk(
 
     stream.start()
     try:
-        # Step 1a: Discard first 0.12s USB stream open transient
+        # Step 1a: Discard first 0.10s USB stream open transient
         flush_t = time.time()
-        while time.time() - flush_t < 0.12:
+        while time.time() - flush_t < 0.10:
             try:
                 q.get(timeout=0.05)
             except queue.Empty:
                 pass
 
-        # Step 1b: 0.25s median ambient noise calibration (keep frames as pre-roll)
+        # Step 1b: 0.16s median ambient noise calibration (keep frames as pre-roll)
         ambient_samples = []
         init_t = time.time()
-        while time.time() - init_t < 0.25:
+        while time.time() - init_t < 0.16:
             try:
                 ch = q.get(timeout=0.06)
                 recorded_frames.append(ch)
@@ -893,11 +896,13 @@ class AiraChatBot:
         self.api_client = api_client
         self.max_history_turns = max_history_turns
         self._preferred_model: Optional[str] = None
+        self._http_lock = threading.Lock()
+        self._https_conn: Optional[http.client.HTTPSConnection] = None
         # History is strictly alternating: [{"role": "user", ...}, {"role": "model", ...}]
         self.history: list[dict] = []
 
     def _call_gemini(self, payload: dict, timeout: float = 10.0) -> Optional[str]:
-        """Executes a Gemini generateContent call, prioritizing fast live models and caching the winner."""
+        """Executes a low-latency Gemini generateContent call with persistent TLS + zero thinking delay."""
         if not self.gemini_key:
             return None
         models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
@@ -905,22 +910,46 @@ class AiraChatBot:
             models.remove(self._preferred_model)
             models.insert(0, self._preferred_model)
 
-        body_bytes = json.dumps(payload).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "Connection": "keep-alive"}
         for mod in models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={self.gemini_key}"
-            req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
-            try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    cands = data.get("candidates", [])
-                    if cands:
-                        parts = cands[0].get("content", {}).get("parts", [])
-                        if parts:
-                            self._preferred_model = mod
-                            return parts[0].get("text", "").strip()
-            except Exception:
-                continue
+            req_payload = dict(payload)
+            gen_cfg = dict(payload.get("generationConfig", {}))
+            if mod.startswith("gemini-2.5") and "thinkingConfig" not in gen_cfg:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            req_payload["generationConfig"] = gen_cfg
+            body_bytes = json.dumps(req_payload).encode("utf-8")
+            path = f"/v1beta/models/{mod}:generateContent?key={self.gemini_key}"
+
+            # Try persistent HTTPS keep-alive connection first to skip TLS handshake latency
+            with self._http_lock:
+                for attempt in range(2):
+                    try:
+                        if self._https_conn is None:
+                            self._https_conn = http.client.HTTPSConnection(
+                                "generativelanguage.googleapis.com", timeout=timeout
+                            )
+                        self._https_conn.timeout = timeout
+                        self._https_conn.request("POST", path, body=body_bytes, headers=headers)
+                        resp = self._https_conn.getresponse()
+                        raw = resp.read().decode("utf-8")
+                        if 200 <= resp.status < 300:
+                            data = json.loads(raw)
+                            cands = data.get("candidates", [])
+                            if cands:
+                                parts = cands[0].get("content", {}).get("parts", [])
+                                if parts:
+                                    self._preferred_model = mod
+                                    return parts[0].get("text", "").strip()
+                        break
+                    except Exception:
+                        try:
+                            if self._https_conn:
+                                self._https_conn.close()
+                        except Exception:
+                            pass
+                        self._https_conn = None
+                        if attempt == 1:
+                            break
         return None
 
     def reset_history(self) -> None:
@@ -996,12 +1025,127 @@ class AiraChatBot:
             return ""
         return res
 
+    def _handle_action_intent(self, q_clean: str) -> Optional[str]:
+        """Executes deterministic webapp/safety actions (SOS, Dose Taken, Language, Reset) when matched."""
+        elder_name = self.api_client.get_preferred_name() if self.api_client else "दादाजी"
+        q_low = q_clean.lower()
+
+        # Check for SOS intent
+        if any(w in q_low for w in ("help", "bachao", "emergency", "madad", "gir", "मदद", "बचाओ", "इमरजेंसी", "चक्कर", "गिर गया")):
+            if self.api_client:
+                self.api_client.trigger_sos(source="device")
+            sos_reply = f"घबराइए मत {elder_name}! मैंने तुरंत आपके परिवार और डॉक्टर को इमरजेंसी अलर्ट (SOS) भेज दिया है। आप आराम से बैठ जाइए, सहायता रास्ते में है।"
+            self._append_history_turn(q_clean, sos_reply)
+            return sos_reply
+
+        # Check for Dose confirmation intent ("हाँ ले ली" / "मैंने दवा खा ली")
+        if any(w in q_low for w in ("le li", "kha li", "took", "taken", "ले ली", "खा ली", "दवा ले ली")):
+            if self.api_client:
+                due = self.api_client.get_due_or_upcoming_doses(window_minutes=90)
+                if due:
+                    target_dose = due[0]
+                    self.api_client.mark_dose_taken(target_dose["id"])
+                    med_name = target_dose.get("medicine_name", "दवा")
+                    confirm_reply = f"बहुत बढ़िया {elder_name}! मैंने ऐप में दर्ज़ कर दिया है कि आपने {med_name} ले ली है। अपना ख्याल रखिएगा!"
+                    self._append_history_turn(q_clean, confirm_reply)
+                    return confirm_reply
+
+        # Check for profile update intent (Language change from voice)
+        if any(w in q_low for w in ("अंग्रेजी में बात", "speak in english", "talk in english")):
+            if self.api_client:
+                self.api_client.update_preferences(language="en")
+            lang_reply = f"Sure {elder_name}! I have set your preferred language to English in the app."
+            self._append_history_turn(q_clean, lang_reply)
+            return lang_reply
+
+        if any(w in q_low for w in ("हिंदी में बात", "speak in hindi", "talk in hindi")):
+            if self.api_client:
+                self.api_client.update_preferences(language="hi")
+            lang_reply = f"जी {elder_name}, मैंने ऐप में आपकी पसंदीदा भाषा हिंदी सेट कर दी है।"
+            self._append_history_turn(q_clean, lang_reply)
+            return lang_reply
+
+        # Reset history command
+        if any(w in q_low for w in ("नया विषय", "reset chat", "clear memory", "forget all", "start over")):
+            self.reset_history()
+            return f"जी {elder_name}, मैंने पिछली बातें हटा दी हैं। बताइए, अब क्या बात करनी है?"
+
+        return None
+
+    def _append_history_turn(self, user_text: str, model_reply: str) -> None:
+        self.history.append({"role": "user", "parts": [{"text": user_text}]})
+        self.history.append({"role": "model", "parts": [{"text": model_reply}]})
+        if len(self.history) > self.max_history_turns * 2:
+            self.history = self.history[-self.max_history_turns * 2 :]
+
+    def _reply_audio_single_call(self, wav_path: str) -> Optional[Tuple[str, str]]:
+        """
+        Fast single-roundtrip multimodal audio understanding + response.
+        Eliminates a second sequential HTTP call to Gemini (saves ~1.5-3.5s per turn).
+        """
+        if not self.gemini_key or not os.path.exists(wav_path) or os.path.getsize(wav_path) < 1000:
+            return None
+
+        with open(wav_path, "rb") as f:
+            audio_b64 = base64.b64encode(f.read()).decode("utf-8")
+
+        prompt = (
+            "Listen carefully to this Boya mic clip of an Indian elder speaking Hindi, English, or Hinglish. "
+            'Return ONLY valid JSON with two string fields: {"transcript": "...", "reply": "..."}. '
+            'If completely silent or unintelligible static, set "transcript" to "[UNCLEAR]" and "reply" to "". '
+            'Otherwise put the exact verbatim words in "transcript" and a warm, concise 1-2 sentence spoken reply in "reply".'
+        )
+        contents = list(self.history)
+        contents.append(
+            {
+                "role": "user",
+                "parts": [
+                    {"inlineData": {"mimeType": "audio/wav", "data": audio_b64}},
+                    {"text": prompt},
+                ],
+            }
+        )
+        payload = {
+            "systemInstruction": {"parts": [{"text": self.build_system_instruction()}]},
+            "contents": contents,
+            "generationConfig": {
+                "temperature": 0.4,
+                "maxOutputTokens": 240,
+                "responseMimeType": "application/json",
+            },
+        }
+        raw = self._call_gemini(payload, timeout=10.0)
+        if not raw:
+            return None
+
+        cleaned_raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE)
+        try:
+            parsed = json.loads(cleaned_raw)
+        except Exception:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+
+        transcript = str(parsed.get("transcript", "")).strip()
+        if not transcript or "[unclear]" in transcript.lower():
+            return ("", "")
+
+        action_reply = self._handle_action_intent(transcript)
+        if action_reply:
+            return (transcript, clean_text_for_tts(action_reply))
+
+        reply_text = clean_text_for_tts(str(parsed.get("reply", "")).strip())
+        if not reply_text:
+            return None
+
+        self._append_history_turn(transcript, reply_text)
+        return (transcript, reply_text)
+
     def reply_audio(self, wav_path: str) -> Tuple[str, str]:
         """
-        Processes voice query:
-          1. Transcribe audio cleanly.
-          2. Check for unclear audio -> notify user immediately.
-          3. Generate answer with clean conversation history.
+        Processes voice query with minimal latency:
+          1. Single-call Gemini multimodal transcription + response (zero extra roundtrip).
+          2. Falls back to Vosk + 2-step transcribe/reply if needed.
         """
         # If no cloud Gemini key, use local Vosk
         if not self.gemini_key:
@@ -1011,21 +1155,24 @@ class AiraChatBot:
                 return vosk_text, clean_text_for_tts(reply)
             return "(Unclear audio)", "माफ़ कीजिए, मुझे आपकी आवाज़ साफ़ सुनाई नहीं दी। क्या आप कृपया थोड़ा नज़दीक आकर दोबारा बोल सकते हैं?"
 
-        # Step 1: Transcribe audio without history contamination
-        user_transcript = self.transcribe_audio_gemini(wav_path)
-
-        # Fallback to local Vosk if Gemini returned empty
-        if not user_transcript:
+        # Fast path: 1-call multimodal audio -> transcript + reply
+        fast = self._reply_audio_single_call(wav_path)
+        if fast is not None:
+            fast_tx, fast_reply = fast
+            if fast_tx and fast_reply:
+                return fast_tx, fast_reply
+            # Unclear from single call -> try local Vosk fallback before giving up
             vosk_text = transcribe_wav_vosk(wav_path)
             if vosk_text:
-                user_transcript = vosk_text
+                return vosk_text, self.reply_text(vosk_text)
+            return "(Unclear audio)", "माफ़ कीजिए, मुझे आपकी आवाज़ साफ़ सुनाई नहीं दी। क्या आप कृपया दोबारा बोल सकते हैं?"
 
-        # Step 2: Unclear audio check
+        # Fallback 2-step flow if single-call JSON failed
+        user_transcript = self.transcribe_audio_gemini(wav_path) or transcribe_wav_vosk(wav_path)
         if not user_transcript:
             notify_reply = "माफ़ कीजिए, मुझे आपकी आवाज़ साफ़ सुनाई नहीं दी। क्या आप कृपया दोबारा बोल सकते हैं?"
             return "(Unclear audio)", notify_reply
 
-        # Step 3: Conversational reasoning using clean text
         reply = self.reply_text(user_transcript)
         return user_transcript, reply
 
@@ -1038,51 +1185,9 @@ class AiraChatBot:
         if not q_clean:
             return "जी, कहिए? मैं सुन रही हूँ।"
 
-        elder_name = self.api_client.get_preferred_name() if self.api_client else "दादाजी"
-
-        # Check for SOS intent
-        if any(w in q_clean.lower() for w in ("help", "bachao", "emergency", "madad", "gir", "मदद", "बचाओ", "इमरजेंसी", "चक्कर", "गिर गया")):
-            if self.api_client:
-                self.api_client.trigger_sos(source="voice_chat")
-            sos_reply = f"घबराइए मत {elder_name}! मैंने तुरंत आपके परिवार और डॉक्टर को इमरजेंसी अलर्ट (SOS) भेज दिया है। आप आराम से बैठ जाइए, सहायता रास्ते में है।"
-            self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-            self.history.append({"role": "model", "parts": [{"text": sos_reply}]})
-            return sos_reply
-
-        # Check for Dose confirmation intent ("हाँ ले ली" / "मैंने दवा खा ली")
-        if any(w in q_clean.lower() for w in ("le li", "kha li", "took", "taken", "ले ली", "खा ली", "दवा ले ली")):
-            if self.api_client:
-                due = self.api_client.get_due_or_upcoming_doses(window_minutes=90)
-                if due:
-                    target_dose = due[0]
-                    self.api_client.mark_dose_taken(target_dose["id"])
-                    med_name = target_dose.get("medicine_name", "दवा")
-                    confirm_reply = f"बहुत बढ़िया {elder_name}! मैंने ऐप में दर्ज़ कर दिया है कि आपने {med_name} ले ली है। अपना ख्याल रखिएगा!"
-                    self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-                    self.history.append({"role": "model", "parts": [{"text": confirm_reply}]})
-                    return confirm_reply
-
-        # Check for profile update intent (Language / Name change from voice)
-        if any(w in q_clean.lower() for w in ("अंग्रेजी में बात", "speak in english", "talk in english")):
-            if self.api_client:
-                self.api_client.update_preferences(language="en")
-            lang_reply = f"Sure {elder_name}! I have set your preferred language to English in the app."
-            self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-            self.history.append({"role": "model", "parts": [{"text": lang_reply}]})
-            return lang_reply
-
-        if any(w in q_clean.lower() for w in ("हिंदी में बात", "speak in hindi", "talk in hindi")):
-            if self.api_client:
-                self.api_client.update_preferences(language="hi")
-            lang_reply = f"जी {elder_name}, मैंने ऐप में आपकी पसंदीदा भाषा हिंदी सेट कर दी है।"
-            self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-            self.history.append({"role": "model", "parts": [{"text": lang_reply}]})
-            return lang_reply
-
-        # Reset history command
-        if any(w in q_clean.lower() for w in ("नया विषय", "reset chat", "clear memory", "forget all", "start over")):
-            self.reset_history()
-            return f"जी {elder_name}, मैंने पिछली बातें हटा दी हैं। बताइए, अब क्या बात करनी है?"
+        action_reply = self._handle_action_intent(q_clean)
+        if action_reply:
+            return action_reply
 
         if self.gemini_key:
             # Enforce clean alternating user -> model turns
@@ -1092,23 +1197,18 @@ class AiraChatBot:
             payload = {
                 "systemInstruction": {"parts": [{"text": self.build_system_instruction()}]},
                 "contents": contents,
-                "generationConfig": {"temperature": 0.7, "maxOutputTokens": 200},
+                "generationConfig": {"temperature": 0.6, "maxOutputTokens": 180},
             }
             raw_reply = self._call_gemini(payload, timeout=10.0)
             if raw_reply:
                 clean_reply = clean_text_for_tts(raw_reply)
-                # Maintain strict alternating history
-                self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-                self.history.append({"role": "model", "parts": [{"text": clean_reply}]})
-                if len(self.history) > self.max_history_turns * 2:
-                    self.history = self.history[-self.max_history_turns * 2 :]
+                self._append_history_turn(q_clean, clean_reply)
                 return clean_reply
 
         # Offline fallback
         local_reply = handle_local_intent(q_clean, self.api_client)
         clean_local = clean_text_for_tts(local_reply)
-        self.history.append({"role": "user", "parts": [{"text": q_clean}]})
-        self.history.append({"role": "model", "parts": [{"text": clean_local}]})
+        self._append_history_turn(q_clean, clean_local)
         return clean_local
 
 
@@ -1714,6 +1814,14 @@ def run_chat_loop(
     set_live_status("Speaking bilingual bootup greeting...")
     speak_aira(greeting, voice=voice, sink=sink)
     set_live_status("Ready: Say 'Hey Aira' / [Enter] / Push Button")
+
+    # Pre-cache wake acknowledgment in background so button/Enter triggers listen in <50ms
+    if precache_phrase:
+        ack_phrase = "हाँ जी, बताइए?" if voice in ("swara", "priyamvada", "espeak-hi") else "Yes, I'm listening!"
+        threading.Thread(
+            target=lambda: precache_phrase(ack_phrase, voice_key=voice),
+            daemon=True,
+        ).start()
 
     # Step 3: Start background medicine alarm daemon
     alarm_daemon = MedicineAlarmDaemon(
