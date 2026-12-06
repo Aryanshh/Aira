@@ -2,11 +2,9 @@
 # ==============================================================================
 # AIRA Auto-Boot Voice Companion Launcher (Raspberry Pi 3B+)
 # Runs under systemd --user (aira-chat.service) or desktop session on boot:
-#   1. Ensures PipeWire / PulseAudio user socket is ready
-#   2. Loads device/.env (Render API URL, Gemini Key, Elder Credentials)
-#   3. Connects Mivi Play Bluetooth speaker (non-blocking if currently off)
-#   4. Waits for Wi-Fi / Internet & wakes Render Cloud API (--auto-boot)
-#   5. Runs aira_chat.py in Hybrid Wake-Word ('Hey Aira') + [Enter] + 3.5" Touch mode
+#   1. Loads device/.env (Render API URL, Gemini Key, Elder Credentials)
+#   2. Waits for Wi-Fi / Internet & wakes Render Cloud API (--auto-boot)
+#   3. Runs aira_chat.py in Hybrid Wake-Word ('Hey Aira') + [Enter] + 3.5" Touch mode
 # ==============================================================================
 
 set -u
@@ -68,38 +66,6 @@ if [ -z "$PYTHON_BIN" ]; then
   exit 1
 fi
 log_boot "🐍 Using Python: $PYTHON_BIN"
-
-# Wait up to 25 seconds for PipeWire / PulseAudio user audio server on boot
-if command -v pactl >/dev/null 2>&1; then
-  log_boot "🔊 Waiting for PipeWire / PulseAudio session..."
-  printf "[AUDIO] Waiting for PipeWire/PulseAudio...\n" > "$LIVE_STATUS"
-  for i in $(seq 1 25); do
-    if pactl info >/dev/null 2>&1; then
-      log_boot "✅ Audio server ready."
-      break
-    fi
-    sleep 1
-  done
-fi
-
-# Best-effort Bluetooth reconnect for Mivi Play speaker (allow Bluetooth radio 3s to settle)
-sleep 3
-log_boot "📡 Checking Mivi Play Bluetooth speaker..."
-printf "[BT] Connecting Mivi Play speaker...\n" > "$LIVE_STATUS"
-export SCRIPT_DIR_PY="$SCRIPT_DIR"
-"$PYTHON_BIN" - << 'PY' 2>&1 | tee -a "$CONSOLE_LOG" || true
-import sys, os
-sys.path.insert(0, os.environ.get("SCRIPT_DIR_PY", ""))
-try:
-    from aira_tts import auto_connect_speaker
-    sink = auto_connect_speaker()
-    if sink:
-        print(f"🔊 Speaker sink ready: {sink}")
-    else:
-        print("⚠️ Bluetooth speaker not connected yet; will auto-retry when speaking.")
-except Exception as e:
-    print(f"⚠️ Speaker pre-connect note: {e}")
-PY
 
 # Launch AIRA companion in auto-boot mode (waits for Wi-Fi/Render + listens hands-free)
 cd "$REPO_DIR" || exit 1

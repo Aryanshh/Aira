@@ -1762,6 +1762,7 @@ def run_chat_loop(
     mic_gain: float = DEFAULT_MIC_GAIN,
     button_gpio: str | int | None = None,
     sos_gpio: str | int | None = None,
+    speak_on_boot: bool = False,
 ) -> None:
     """Full-scale AIRA Companion synced with FastAPI Webapp (auto-boot & hybrid wake ready)."""
     _install_console_tee()
@@ -1776,21 +1777,23 @@ def run_chat_loop(
     if wait_network:
         wait_for_internet_and_backend(target_api, max_wait_sec=wait_timeout)
 
-    # Ensure Mivi Play Bluetooth speaker & USB mic ALSA volume are ready + keep BT alive 24/7
-    if auto_connect_speaker and not sink:
-        try:
-            detected_sink = auto_connect_speaker()
-            if detected_sink:
-                sink = detected_sink
-        except Exception:
-            pass
+    # Defer ALSA/BT speaker keepalive setup to background so bootup never blocks or checks audio
+    threading.Thread(target=ensure_alsa_mic_volume, daemon=True).start()
     if start_speaker_keepalive:
-        start_speaker_keepalive(should_skip_fn=lambda: _audio_lock.locked() or _mic_lock.locked())
-    ensure_alsa_mic_volume()
+        keepalive_timer = threading.Timer(
+            10.0,
+            lambda: start_speaker_keepalive(should_skip_fn=lambda: _audio_lock.locked() or _mic_lock.locked()),
+        )
+        keepalive_timer.daemon = True
+        keepalive_timer.start()
 
-    input_dev = find_usb_input_device(device_hint)
-    dev_info = sd.query_devices(input_dev, "input")
-    dev_name = dev_info.get("name", "Default")
+    try:
+        input_dev = find_usb_input_device(device_hint)
+        dev_info = sd.query_devices(input_dev, "input")
+        dev_name = dev_info.get("name", "Default")
+    except Exception:
+        input_dev = None
+        dev_name = "Default"
 
     # Step 1: Connect & Sync with Webapp API
     client = get_api_client(base_url=target_api, access_code=access_code, pin=pin)
@@ -1899,46 +1902,48 @@ def run_chat_loop(
     if sos_watcher and sos_ok:
         threading.Thread(target=_sos_button_monitor, daemon=True).start()
 
-    # Step 2: Speak bilingual bootup greeting first so alarm daemon never interrupts it
+    # Step 2: Log bilingual bootup greeting (only speak if --speak-on-boot is explicitly enabled)
     greeting = get_proactive_greeting(client)
     print(f"🗣️  AIRA: \"{greeting}\"\n")
-    set_live_status("Speaking bilingual bootup greeting...")
-    speak_aira(greeting, voice=voice, sink=sink)
+    if speak_on_boot:
+        set_live_status("Speaking bilingual bootup greeting...")
+        speak_aira(greeting, voice=voice, sink=sink)
 
-    # Step 2b: Speak today's scheduled medicine status + restock alert (and offer Vasundhra Medicos message)
+    # Step 2b: Log today's scheduled medicine status + restock alert (silent on boot unless --speak-on-boot)
     briefing_text, low_med_names = get_startup_medicine_briefing(client)
     if briefing_text:
         if low_med_names:
             print(f"⚠️  [RESTOCK ALERT]: Low stock for {', '.join(low_med_names)}")
             bot.pending_restock_medicines = low_med_names
         print(f"💊 AIRA Briefing: \"{briefing_text}\"\n")
-        set_live_status("Speaking today's medicines & restock status...")
-        speak_aira(briefing_text, voice=voice, sink=sink)
+        if speak_on_boot:
+            set_live_status("Speaking today's medicines & restock status...")
+            speak_aira(briefing_text, voice=voice, sink=sink)
 
-        # Quick listen window if low-stock restock was offered for Vasundhra Medicos
-        if low_med_names:
-            print("👂 Listening briefly if you want to message Vasundhra Medicos...")
-            set_live_status("Say 'Yes' to message Vasundhra Medicos...")
-            tmp_order_wav = (
-                "/tmp/aira_restock_confirm.wav"
-                if sys.platform != "win32"
-                else os.path.join(os.environ.get("TEMP", "."), "aira_restock_confirm.wav")
-            )
-            with _mic_lock:
-                got_confirm = record_speech_push_to_talk(
-                    input_dev,
-                    out_wav=tmp_order_wav,
-                    max_duration=6.0,
-                    silence_timeout=1.3,
-                    mic_gain=mic_gain,
-                    button_watcher=button_watcher,
+            # Quick listen window if low-stock restock was offered for Vasundhra Medicos
+            if low_med_names:
+                print("👂 Listening briefly if you want to message Vasundhra Medicos...")
+                set_live_status("Say 'Yes' to message Vasundhra Medicos...")
+                tmp_order_wav = (
+                    "/tmp/aira_restock_confirm.wav"
+                    if sys.platform != "win32"
+                    else os.path.join(os.environ.get("TEMP", "."), "aira_restock_confirm.wav")
                 )
-            if got_confirm:
-                c_tx, c_reply = bot.reply_audio(tmp_order_wav)
-                if c_tx and c_tx != "(Unclear audio)" and c_reply:
-                    print(f"👤 You : \"{c_tx}\"")
-                    print(f"🌸 AIRA: \"{c_reply}\"\n")
-                    speak_aira(c_reply, voice=voice, sink=sink)
+                with _mic_lock:
+                    got_confirm = record_speech_push_to_talk(
+                        input_dev,
+                        out_wav=tmp_order_wav,
+                        max_duration=6.0,
+                        silence_timeout=1.3,
+                        mic_gain=mic_gain,
+                        button_watcher=button_watcher,
+                    )
+                if got_confirm:
+                    c_tx, c_reply = bot.reply_audio(tmp_order_wav)
+                    if c_tx and c_tx != "(Unclear audio)" and c_reply:
+                        print(f"👤 You : \"{c_tx}\"")
+                        print(f"🌸 AIRA: \"{c_reply}\"\n")
+                        speak_aira(c_reply, voice=voice, sink=sink)
 
     set_live_status("Ready: Say 'Hey Aira' / [Enter] / Push Button")
 
@@ -2051,6 +2056,7 @@ def run_terminal_chat(
     api_url: str | None = None,
     access_code: str | None = None,
     pin: str | None = None,
+    speak_on_boot: bool = False,
 ) -> None:
     """Terminal interactive chat mode (no microphone needed)."""
     client = get_api_client(base_url=api_url, access_code=access_code, pin=pin)
@@ -2066,7 +2072,8 @@ def run_terminal_chat(
 
     greeting = get_proactive_greeting(client)
     print(f"🌸 AIRA: {greeting}\n")
-    speak_aira(greeting, voice=voice)
+    if speak_on_boot:
+        speak_aira(greeting, voice=voice)
 
     while True:
         try:
@@ -2106,6 +2113,7 @@ def main() -> None:
     parser.add_argument("--mic-gain", type=float, default=DEFAULT_MIC_GAIN, help="Software mic preamp gain for quiet Boya mics (default: 2.5)")
     parser.add_argument("--button-gpio", default=os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO)), help="BCM GPIO pin for 2-wire Talk push button to GND (default: 26 / Physical Pin 37; 'off' to disable)")
     parser.add_argument("--sos-gpio", default=os.environ.get("AIRA_SOS_GPIO", str(DEFAULT_SOS_GPIO)), help="BCM GPIO pin for 2-wire SOS emergency push button to GND (default: 5 / Physical Pin 29; 'off' to disable)")
+    parser.add_argument("--speak-on-boot", action="store_true", default=False, help="Speak startup greeting and medicine briefing aloud on boot (disabled by default)")
     parser.add_argument("--auto-boot", action="store_true", help="Boot mode: waits for network/Render backend and enables hands-free wake word")
 
     args = parser.parse_args()
@@ -2118,6 +2126,7 @@ def main() -> None:
             api_url=args.api_url,
             access_code=args.access_code,
             pin=args.pin,
+            speak_on_boot=args.speak_on_boot,
         )
     else:
         run_chat_loop(
@@ -2136,6 +2145,7 @@ def main() -> None:
             mic_gain=args.mic_gain,
             button_gpio=args.button_gpio,
             sos_gpio=args.sos_gpio,
+            speak_on_boot=args.speak_on_boot,
         )
 
 
