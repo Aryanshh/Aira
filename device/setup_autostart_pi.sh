@@ -181,28 +181,43 @@ StandardError=append:${LOG_DIR}/aira-chat.log
 WantedBy=default.target
 EOF
 
+# Ensure user can access /dev/fb1 (ILI9486 eyes) and /dev/input/* (XPT2046 touch) without root
+sudo usermod -aG video,input "$USER" 2>/dev/null || true
+
 # Enable user lingering so user services start automatically at boot
 if command -v loginctl >/dev/null 2>&1; then
   loginctl enable-linger "$USER" 2>/dev/null || sudo loginctl enable-linger "$USER" 2>/dev/null || true
 fi
 
+# 4b. Install systemd --user service for Live Eyes on 3.5" ILI9486 SPI LCD (/dev/fb1)
+EYES_SERVICE_PATH="${HOME}/.config/systemd/user/aira-eyes.service"
+cat << EOF > "$EYES_SERVICE_PATH"
+[Unit]
+Description=AIRA Live Eyes Renderer (3.5-inch ILI9486 /dev/fb1)
+After=aira-chat.service
+
+[Service]
+Type=simple
+WorkingDirectory=${REPO_DIR}
+ExecStart=${PYTHON_BIN} ${SCRIPT_DIR}/aira_eyes.py
+Restart=always
+RestartSec=3
+StandardOutput=append:${LOG_DIR}/aira-eyes.log
+StandardError=append:${LOG_DIR}/aira-eyes.log
+
+[Install]
+WantedBy=default.target
+EOF
+
 systemctl --user daemon-reload
 systemctl --user enable aira-chat.service
-echo "✅ Installed & enabled systemd user service: aira-chat.service"
+systemctl --user enable aira-eyes.service
+echo "✅ Installed & enabled systemd user services: aira-chat.service & aira-eyes.service"
 
-# 5. Install Desktop Autostart for 3.5-inch Screen (top half UI + bottom half live CMD boot/voice logs)
+# 5. Optional Desktop Autostart for 3.5-inch Tkinter UI window (leave disabled when SSH/Pi Connect uses normal desktop)
 SCREEN_DESKTOP="${HOME}/.config/autostart/aira-screen.desktop"
-cat << EOF > "$SCREEN_DESKTOP"
-[Desktop Entry]
-Type=Application
-Name=AIRA 3.5-inch Tabletop Screen
-Comment=AIRA Elder Companion + Live Boot & Transcription CMD on 3.5-inch LCD
-Exec=/bin/bash -c "sleep 1 && exec ${PYTHON_BIN} ${SCRIPT_DIR}/aira_screen.py --split-cmd"
-Terminal=false
-StartupNotify=false
-X-GNOME-Autostart-enabled=true
-EOF
-echo "✅ Installed desktop autostart: $SCREEN_DESKTOP"
+rm -f "$SCREEN_DESKTOP" 2>/dev/null || true
+echo "✅ Desktop (:0) left at normal resolution for SSH / Raspberry Pi Connect (3.5\" eyes run on /dev/fb1)."
 
 # 6. Optional: Ensure Desktop Auto-Login & Network Wait on Boot
 if command -v raspi-config >/dev/null 2>&1; then
@@ -215,14 +230,15 @@ if command -v raspi-config >/dev/null 2>&1; then
   fi
 fi
 
-# Start the voice service now so user can test immediately without rebooting
+# Start the voice & 3.5" eyes services now so user can test immediately without rebooting
 echo ""
-read -r -p "🚀 Start aira-chat.service right now? [Y/n]: " START_NOW
+read -r -p "🚀 Start aira-chat & aira-eyes services right now? [Y/n]: " START_NOW
 START_NOW=${START_NOW:-Y}
 if [[ "$START_NOW" =~ ^[Yy]$ ]]; then
   systemctl --user restart aira-chat.service
+  systemctl --user restart aira-eyes.service || true
   sleep 2
-  systemctl --user --no-pager status aira-chat.service || true
+  systemctl --user --no-pager status aira-chat.service aira-eyes.service || true
 fi
 
 echo ""
@@ -231,14 +247,14 @@ echo "✨ AIRA Auto-Boot Installation Complete!"
 echo "===================================================================="
 echo "On every Raspberry Pi power-on:"
 echo "  1. Wi-Fi connects & AIRA wakes ${AIRA_API_URL}"
-echo "  2. Mivi Play Bluetooth speaker auto-connects & stays awake (anti-disconnect)"
-echo "  3. aira_chat.py listens via 'Hey Aira' + [Enter] + Talk Switch (Pin 37+39) + SOS Switch (Pin 29+30)"
-echo "  4. aira_screen.py opens 50/50 split on 3.5\" display (top: UI | bottom: tail -f ~/aira/logs/aira-chat.log)"
+echo "  2. aira_chat.py runs silent boot & listens via 'Hey Aira' + Talk Switch (Pin 37+39) + SOS Switch (Pin 29+30)"
+echo "  3. aira_eyes.py renders zero-lag animated eyes directly on 3.5\" ILI9486 LCD (/dev/fb1)"
+echo "  4. SSH / Raspberry Pi Connect Desktop stays at normal screen dimensions"
 echo ""
 echo "Useful commands:"
 echo "  • Test 2-wire button    : ${PYTHON_BIN} ${SCRIPT_DIR}/aira_button.py"
 echo "  • Watch live voice logs : tail -f ${LOG_DIR}/aira-chat.log"
-echo "  • Restart voice bot     : systemctl --user restart aira-chat"
-echo "  • Stop voice bot        : systemctl --user stop aira-chat"
+echo "  • Restart voice / eyes  : systemctl --user restart aira-chat aira-eyes"
+echo "  • Stop voice / eyes     : systemctl --user stop aira-chat aira-eyes"
 echo "  • Test reboot right now : sudo reboot"
 echo "===================================================================="

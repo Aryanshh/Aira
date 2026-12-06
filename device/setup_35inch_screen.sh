@@ -55,21 +55,16 @@ if [ "$SCREEN_CHOICE" == "1" ]; then
   cat << 'EOF' >> "$BOOT_CONFIG"
 
 # === AIRA 3.5 INCH LCD CONFIG START ===
-# GPIO SPI 3.5" TFT LCD (ILI9486 / XPT2046 Touch)
-hdmi_force_hotplug=1
+# GPIO SPI 3.5" TFT LCD (ILI9486 / XPT2046 Touch) on /dev/fb1
+# Leaves HDMI / Pi Connect / SSH at normal desktop dimensions!
 dtparam=i2c_arm=on
 dtparam=spi=on
 enable_uart=1
-dtoverlay=waveshare35a:rotate=90,swapxy=1
-# Display resolution parameters
-hdmi_group=2
-hdmi_mode=87
-hdmi_cvt 480 320 60 6 0 0 0
-hdmi_drive=2
+dtoverlay=waveshare35a:rotate=90,swapxy=1,speed=32000000,fps=30
 max_usb_current=1
 # === AIRA 3.5 INCH LCD CONFIG END ===
 EOF
-  echo "✅ Added Waveshare 3.5\" GPIO SPI overlay (rotate=90 landscape)."
+  echo "✅ Added Waveshare 3.5\" GPIO SPI overlay (480x320 on /dev/fb1, keeping SSH/Desktop normal size)."
 else
   cat << 'EOF' >> "$BOOT_CONFIG"
 
@@ -96,12 +91,18 @@ echo "📦 Installing GUI and touch dependencies (python3-tk, xinput-calibrator,
 apt-get update -y -qq
 apt-get install -y -qq python3-tk xinput-calibrator evtest libinput-tools || true
 
-# 5. Create Desktop Autostart for AIRA 3.5" Tabletop Interface
-USER_HOME=$(eval echo "~${SUDO_USER:-$USER}")
-AUTOSTART_DIR="${USER_HOME}/.config/autostart"
-mkdir -p "$AUTOSTART_DIR"
+# 5. Grant framebuffer & touch permissions and configure autostart
+TARGET_USER="${SUDO_USER:-$USER}"
+USER_HOME=$(eval echo "~${TARGET_USER}")
+usermod -aG video,input "$TARGET_USER" 2>/dev/null || true
 
-cat << EOF > "${AUTOSTART_DIR}/aira-screen.desktop"
+if [ "$SCREEN_CHOICE" == "1" ]; then
+  echo "✅ Added ${TARGET_USER} to video,input groups for direct /dev/fb1 eyes + XPT2046 touch."
+  echo "   Run 'bash device/setup_autostart_pi.sh' (or start aira-eyes.service) to auto-launch eyes on boot."
+else
+  AUTOSTART_DIR="${USER_HOME}/.config/autostart"
+  mkdir -p "$AUTOSTART_DIR"
+  cat << EOF > "${AUTOSTART_DIR}/aira-screen.desktop"
 [Desktop Entry]
 Type=Application
 Name=AIRA 3.5-inch Tabletop Screen
@@ -110,9 +111,9 @@ Exec=/usr/bin/python3 ${USER_HOME}/Aira/device/aira_screen.py --split-cmd
 Terminal=false
 StartupNotify=false
 EOF
-
-chown -R "${SUDO_USER:-$USER}:${SUDO_USER:-$USER}" "$AUTOSTART_DIR"
-echo "✅ Created autostart entry: ${AUTOSTART_DIR}/aira-screen.desktop"
+  chown -R "${TARGET_USER}:${TARGET_USER}" "$AUTOSTART_DIR"
+  echo "✅ Created autostart entry: ${AUTOSTART_DIR}/aira-screen.desktop"
+fi
 
 echo ""
 echo "===================================================================="
@@ -120,6 +121,6 @@ echo "✨ Setup complete!"
 echo "👉 To activate the 3.5-inch screen, reboot the Raspberry Pi:"
 echo "   sudo reboot"
 echo ""
-echo "💡 To test the screen UI right now in a window without rebooting:"
-echo "   python device/aira_screen.py"
+echo "💡 To test the live eyes right now:"
+echo "   ~/aira/venv/bin/python device/aira_eyes.py"
 echo "===================================================================="
