@@ -524,9 +524,9 @@ def _format_dose_brief(dose: Dict[str, Any]) -> str:
 
 def get_startup_medicine_briefing(client: Optional[AiraApiClient]) -> Tuple[str, List[str]]:
     """
-    Builds post-greeting spoken briefing covering:
-      1. Today's scheduled medicines & status (taken, left, missed/skipped)
-      2. Low-stock restock alerts + offer to message Vasundhra Medicos
+    Builds concise post-greeting spoken briefing covering:
+      1. Today's summary counts only (completed out of total, left, missed/skipped)
+      2. Low-stock restock alert + offer to message Vasundhra Medicos
     Returns (spoken_text, low_stock_medicine_names).
     """
     if not client:
@@ -541,33 +541,14 @@ def get_startup_medicine_briefing(client: Optional[AiraApiClient]) -> Tuple[str,
 
     if total == 0:
         parts.append(
-            "Today's medicine schedule: you have no medicines scheduled today. "
-            "आज कोई दवाई निर्धारित नहीं है।"
+            "Today: 0 medicines scheduled. आज कोई दवाई निर्धारित नहीं है।"
         )
     else:
-        status_segments = []
-        if taken:
-            taken_names = ", ".join(_format_dose_brief(d) for d in taken[:3])
-            status_segments.append(f"{len(taken)} taken: {taken_names}")
-        else:
-            status_segments.append("0 taken")
-
-        if left:
-            left_names = ", ".join(_format_dose_brief(d) for d in left[:3])
-            status_segments.append(f"{len(left)} left: {left_names}")
-        else:
-            status_segments.append("0 left")
-
-        if other:
-            other_names = ", ".join(
-                f"{_format_dose_brief(d)} ({d.get('status', 'other')})" for d in other[:2]
-            )
-            status_segments.append(f"{len(other)} missed or skipped: {other_names}")
-
+        other_en = f", {len(other)} missed" if other else ""
+        other_hi = f", {len(other)} छूट गई" if other else ""
         parts.append(
-            f"Today's medicine schedule, {total} total: "
-            + "; ".join(status_segments)
-            + f". आज कुल {total} दवाइयों में से {len(taken)} ले ली गई हैं, और {len(left)} बाकी हैं।"
+            f"Today: {len(taken)} out of {total} medicines completed, {len(left)} left{other_en}. "
+            f"आज {total} में से {len(taken)} दवाइयां पूरी हो गई हैं, और {len(left)} बाकी हैं{other_hi}।"
         )
 
     low_meds = client.get_low_stock_medicines()
@@ -581,15 +562,14 @@ def get_startup_medicine_briefing(client: Optional[AiraApiClient]) -> Tuple[str,
             low_names.append(label)
             days_rem = m.get("days_remaining")
             if days_rem is not None:
-                stock_phrases.append(f"{label} ({int(days_rem)} days left)")
+                stock_phrases.append(f"{label} ({int(days_rem)}d left)")
             else:
                 stock_phrases.append(f"{label} (low stock)")
 
         parts.append(
-            "Restock alert! Running low on: "
+            "Restock alert: "
             + ", ".join(stock_phrases)
-            + ". दवाई रीस्टॉक अलर्ट: स्टॉक कम है। "
-            "If you say, I'll message Vasundhra Medicos ordering the medicine. "
+            + ". If you say, I'll message Vasundhra Medicos ordering the medicine. "
             "अगर आप कहें, तो मैं वसुंधरा मेडिकोस को दवाई ऑर्डर करने का मैसेज भेज दूँ?"
         )
 

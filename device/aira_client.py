@@ -23,6 +23,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
 
 
@@ -287,6 +288,7 @@ class AiraApiClient:
         self.is_online = False
         self.last_sync_at: float = 0.0
         self._sync_lock = threading.RLock()
+        self._cache_lock = threading.Lock()
         self._stream_thread: Optional[threading.Thread] = None
         self._stream_running = False
         self._stream_callbacks: List[Callable[[Dict[str, Any]], None]] = []
@@ -310,23 +312,26 @@ class AiraApiClient:
                 pass
 
     def _save_cache(self) -> None:
-        """Saves current state to disk cache for offline resilience."""
-        try:
-            with open(CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(
-                    {
-                        "profile": self.profile,
-                        "doses": self.doses_cache,
-                        "medicines": self.medicines_cache,
-                        "contacts": self.contacts_cache,
-                        "updated_at": datetime.datetime.now().isoformat(),
-                    },
-                    f,
-                    ensure_ascii=False,
-                    indent=2,
-                )
-        except Exception:
-            pass
+        """Saves current state atomically to disk cache for offline resilience."""
+        with self._cache_lock:
+            try:
+                tmp_path = f"{CACHE_FILE}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    json.dump(
+                        {
+                            "profile": self.profile,
+                            "doses": self.doses_cache,
+                            "medicines": self.medicines_cache,
+                            "contacts": self.contacts_cache,
+                            "updated_at": datetime.datetime.now().isoformat(),
+                        },
+                        f,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                os.replace(tmp_path, CACHE_FILE)
+            except Exception:
+                pass
 
     def _make_request(
         self,
@@ -590,19 +595,29 @@ class AiraApiClient:
         return False
 
     def sync_all(self) -> bool:
-        """Performs full thread-safe sync of profile, doses, medicines, contacts, SOS, and heartbeat."""
+        """Performs parallel thread-safe sync of profile, doses, medicines, contacts, SOS, and heartbeat."""
         with self._sync_lock:
             if not self.token:
                 if not self.login():
                     return False
-            self.fetch_profile()
-            self.fetch_doses()
-            self.fetch_medicines()
-            self.fetch_contacts()
-            self.fetch_active_sos()
-            self.send_heartbeat()
-            self.last_sync_at = time.time()
-            return True
+        # Execute HTTP fetches concurrently outside _sync_lock so worker threads never deadlock on it
+        tasks = (
+            self.fetch_profile,
+            self.fetch_doses,
+            self.fetch_medicines,
+            self.fetch_contacts,
+            self.fetch_active_sos,
+            self.send_heartbeat,
+        )
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            futures = [pool.submit(fn) for fn in tasks]
+            for fut in futures:
+                try:
+                    fut.result()
+                except Exception:
+                    pass
+        self.last_sync_at = time.time()
+        return True
 
     def fetch_medicines(self) -> List[Dict[str, Any]]:
         """Fetches active medicines and stock remaining for low-stock restock alerts."""
