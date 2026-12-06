@@ -77,20 +77,26 @@ try:
     from aira_client import (
         AiraApiClient,
         DEFAULT_API_URL,
+        append_console_log,
         consume_touch_stop,
         consume_touch_wake,
         get_api_client,
         load_aira_env,
+        reset_console_log,
+        set_live_status,
         set_recording_state,
         wait_for_internet_and_backend,
     )
 except ImportError:
     AiraApiClient = None  # type: ignore
     DEFAULT_API_URL = "https://aira-api.onrender.com"
+    append_console_log = lambda line: None  # noqa: E731
     consume_touch_stop = lambda: False  # noqa: E731
     consume_touch_wake = lambda: False  # noqa: E731
-    get_api_client = None  # type: ignore
+    get_api_client = None  # type ignore
     load_aira_env = lambda: []  # noqa: E731
+    reset_console_log = lambda header=None: None  # noqa: E731
+    set_live_status = lambda text: None  # noqa: E731
     set_recording_state = lambda active: None  # noqa: E731
     wait_for_internet_and_backend = lambda *a, **kw: False  # noqa: E731
 
@@ -110,6 +116,58 @@ except ImportError:
 
 # Load .env configuration immediately so defaults (Vosk model, API URL, keys) resolve cleanly
 load_aira_env()
+
+
+class _StdoutLogTee:
+    """Mirrors complete stdout/stderr lines into /tmp/aira_console.log for the 3.5\" CMD view."""
+
+    def __init__(self, orig_stream: Any) -> None:
+        self._orig = orig_stream
+        self._buf = ""
+
+    def write(self, data: str) -> int:
+        written = self._orig.write(data)
+        if not data:
+            return written
+        # Ignore \r live progress spinner updates (handled via set_live_status)
+        if data.startswith("\r") and "\n" not in data:
+            return written
+        self._buf += data
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            line = line.split("\r")[-1].strip()
+            if line:
+                append_console_log(line)
+        return written
+
+    def flush(self) -> None:
+        self._orig.flush()
+
+    def isatty(self) -> bool:
+        return bool(getattr(self._orig, "isatty", lambda: False)())
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._orig, name)
+
+
+_tee_installed = False
+
+
+def _install_console_tee() -> None:
+    """Installs stdout/stderr tee once so all boot & voice logs stream live to 3.5\" screen."""
+    global _tee_installed
+    if _tee_installed:
+        return
+    _tee_installed = True
+    try:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+    if not os.environ.get("AIRA_BOOT_LOG_ACTIVE"):
+        reset_console_log()
+    sys.stdout = _StdoutLogTee(sys.stdout)  # type: ignore[assignment]
+    sys.stderr = _StdoutLogTee(sys.stderr)  # type: ignore[assignment]
 
 
 def get_best_vosk_model_path(requested: str | None = None) -> str:
@@ -747,15 +805,17 @@ def record_speech_push_to_talk(
                 speech_duration += 0.08
                 last_sound_time = now
 
-            if now - last_display_time > 0.08:
+            if now - last_display_time > 0.10:
                 last_display_time = now
                 if speech_started:
                     sil_elapsed = now - last_sound_time
                     status = f"Listening... [Sil: {sil_elapsed:0.1f}s]"
                 else:
                     status = f"Listening closely (Thresh: {thresh_db:0.0f}dB)..."
-                sys.stdout.write(f"\r🎤 [{meter} {norm_db:3.0f}dB] {status:<45}")
-                sys.stdout.flush()
+                set_live_status(f"REC [{meter} {norm_db:3.0f}dB] {status}")
+                if sys.stdin and sys.stdin.isatty():
+                    sys.stdout.write(f"\r🎤 [{meter} {norm_db:3.0f}dB] {status:<45}")
+                    sys.stdout.flush()
 
             # End of speech: require at least 0.32s speech and silence_timeout pause
             # (wait patiently while physical push button is actively held down)
@@ -1466,13 +1526,14 @@ def _wait_for_interaction(
                                 return ("voice_wake", f"Wake word '{partial}'")
 
                     now = time.time()
-                    if has_tty and now - last_display > 0.12:
+                    if now - last_display > 0.14:
                         last_display = now
-                        disp = f"Hearing: '{last_heard}'" if last_heard else "Say 'Hey Aira' / [Enter]"
-                        if len(disp) > 38:
-                            disp = disp[:35] + "..."
-                        sys.stdout.write(f"\r👂 [{meter} {norm_db:3.0f}dB] {disp:<40}")
-                        sys.stdout.flush()
+                        disp = f"Hearing: '{last_heard}'" if last_heard else "Say 'Hey Aira' / [Enter] / Button"
+                        set_live_status(f"[{meter} {norm_db:3.0f}dB] {disp}")
+                        if has_tty:
+                            short_disp = disp[:35] + "..." if len(disp) > 38 else disp
+                            sys.stdout.write(f"\r👂 [{meter} {norm_db:3.0f}dB] {short_disp:<40}")
+                            sys.stdout.flush()
             finally:
                 try:
                     stream.stop()
@@ -1502,6 +1563,7 @@ def run_chat_loop(
     button_gpio: str | int | None = None,
 ) -> None:
     """Full-scale AIRA Companion synced with FastAPI Webapp (auto-boot & hybrid wake ready)."""
+    _install_console_tee()
     if sd is None or np is None:
         print("Required packages: sounddevice, numpy. Run: pip install sounddevice numpy", file=sys.stderr)
         return
@@ -1590,7 +1652,9 @@ def run_chat_loop(
     # Step 2: Speak bilingual bootup greeting first so alarm daemon never interrupts it
     greeting = get_proactive_greeting(client)
     print(f"🗣️  AIRA: \"{greeting}\"\n")
+    set_live_status("Speaking bilingual bootup greeting...")
     speak_aira(greeting, voice=voice, sink=sink)
+    set_live_status("Ready: Say 'Hey Aira' / [Enter] / Push Button")
 
     # Step 3: Start background medicine alarm daemon
     alarm_daemon = MedicineAlarmDaemon(
@@ -1655,11 +1719,14 @@ def run_chat_loop(
                 continue
 
             print("\n⏳ Processing your voice with Gemini AI...")
+            set_live_status("Transcribing & thinking with Gemini AI...")
             transcript, reply = bot.reply_audio(DEFAULT_QUERY_WAV)
 
             print(f"👤 You : \"{transcript}\"")
             print(f"🌸 AIRA: \"{reply}\"\n")
+            set_live_status("Speaking answer on Mivi Play...")
             speak_aira(reply, voice=voice, sink=sink)
+            set_live_status("Ready: Say 'Hey Aira' / [Enter] / Push Button")
             time.sleep(0.3)
 
         except KeyboardInterrupt:

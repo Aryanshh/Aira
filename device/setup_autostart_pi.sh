@@ -154,14 +154,14 @@ systemctl --user daemon-reload
 systemctl --user enable aira-chat.service
 echo "✅ Installed & enabled systemd user service: aira-chat.service"
 
-# 5. Install Desktop Autostart for 3.5-inch Screen (half-screen 480x160 on boot)
+# 5. Install Desktop Autostart for 3.5-inch Screen (top half UI + bottom half live CMD boot/voice logs)
 SCREEN_DESKTOP="${HOME}/.config/autostart/aira-screen.desktop"
 cat << EOF > "$SCREEN_DESKTOP"
 [Desktop Entry]
 Type=Application
 Name=AIRA 3.5-inch Tabletop Screen
-Comment=AIRA Elder Companion Half-Screen on 3.5-inch LCD
-Exec=/bin/bash -c "sleep 6 && exec ${PYTHON_BIN} ${SCRIPT_DIR}/aira_screen.py --half-screen"
+Comment=AIRA Elder Companion + Live Boot & Transcription CMD on 3.5-inch LCD
+Exec=/bin/bash -c "sleep 1 && exec ${PYTHON_BIN} ${SCRIPT_DIR}/aira_screen.py --split-cmd"
 Terminal=false
 StartupNotify=false
 X-GNOME-Autostart-enabled=true
@@ -197,7 +197,7 @@ echo "On every Raspberry Pi power-on:"
 echo "  1. Wi-Fi connects & AIRA wakes ${AIRA_API_URL}"
 echo "  2. Mivi Play Bluetooth speaker auto-connects & speaks bilingual greeting"
 echo "  3. aira_chat.py listens via 'Hey Aira' + [Enter] + 2-wire Push Button (Pin 37 + Pin 39) + Alarms"
-echo "  4. aira_screen.py opens half-screen on your 3.5\" display"
+echo "  4. aira_screen.py opens 50/50 split UI + Live Boot & Voice CMD logs on your 3.5\" display"
 echo ""
 echo "Useful commands:"
 echo "  • Test 2-wire button    : ${PYTHON_BIN} ${SCRIPT_DIR}/aira_button.py"

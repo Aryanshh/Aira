@@ -34,16 +34,22 @@ try:
     from aira_client import (
         AiraApiClient,
         DEFAULT_API_URL,
+        get_live_status,
         is_recording_active,
         load_aira_env,
+        read_console_tail,
+        reset_console_log,
         signal_touch_stop,
         signal_touch_wake,
     )
 except ImportError:
     AiraApiClient = None
     DEFAULT_API_URL = "https://aira-api.onrender.com"
+    get_live_status = lambda: ""  # noqa: E731
     is_recording_active = lambda: False  # noqa: E731
     load_aira_env = lambda: []  # noqa: E731
+    read_console_tail = lambda max_lines=120: []  # noqa: E731
+    reset_console_log = lambda header=None: None  # noqa: E731
     signal_touch_stop = lambda: None  # noqa: E731
     signal_touch_wake = lambda: None  # noqa: E731
 
@@ -75,18 +81,26 @@ class AiraScreenApp:
         fullscreen: bool = False,
         half_screen: bool = False,
         half_pos: str = "top",
+        split_cmd: bool = False,
+        cmd_only: bool = False,
         enable_audio: bool = True,
     ) -> None:
         self.root = root
         self.api_client = api_client
         self.enable_audio = enable_audio
-        self.is_fullscreen = fullscreen and not half_screen
-        self.is_half_screen = half_screen
+        self.is_split_cmd = split_cmd and not cmd_only
+        self.is_cmd_only = cmd_only
+        self.is_half_screen = half_screen and not split_cmd and not cmd_only
+        self.is_fullscreen = fullscreen and not self.is_half_screen
+        self.is_compact = self.is_half_screen or self.is_split_cmd
         self.half_pos = half_pos
+        self.cmd_maximized = False
+        self._last_cmd_snapshot: tuple[str, ...] = ()
+        self._last_live_status = ""
 
-        # Screen geometry configuration for 3.5" (480x320) or Half Screen (480x160 / 240x320)
-        self.root.title("AIRA Companion")
-        self.root.configure(bg=BG_APP)
+        # Screen geometry configuration for 3.5" (480x320) or Half Screen / Split CMD
+        self.root.title("AIRA Companion + Live CMD")
+        self.root.configure(bg="#0A0E14" if (self.is_split_cmd or self.is_cmd_only) else BG_APP)
         self._apply_window_geometry()
 
         # Bind Esc to toggle fullscreen/half-screen, and Enter/Space to toggle speak/answer
@@ -103,8 +117,8 @@ class AiraScreenApp:
         self.last_sync_time = time.time()
         self.sos_active = False
 
-        # Adaptive fonts (compact crisp sizing in half-screen mode)
-        if self.is_half_screen:
+        # Adaptive fonts (compact crisp sizing in half-screen / split-cmd mode)
+        if self.is_compact:
             self.font_time = tkfont.Font(family="Arial", size=10, weight="bold")
             self.font_header = tkfont.Font(family="Arial", size=9, weight="bold")
             self.font_title = tkfont.Font(family="Arial", size=11, weight="bold")
@@ -119,17 +133,41 @@ class AiraScreenApp:
             self.font_button = tkfont.Font(family="Arial", size=11, weight="bold")
             self.font_small = tkfont.Font(family="Arial", size=9, weight="normal")
 
-        # Build UI layout
-        self._build_top_bar()
-        self._build_main_stage()
-        self._build_bottom_bar()
+        mono_family = "DejaVu Sans Mono" if sys.platform != "win32" else "Consolas"
+        self.font_cmd = tkfont.Font(family=mono_family, size=8, weight="normal")
+        self.font_cmd_bold = tkfont.Font(family=mono_family, size=8, weight="bold")
 
-        # Start background clock tick & real-time SSE + polling sync
-        self._tick_clock()
-        self._start_sync_thread()
+        # Build UI layout
+        self.ui_container: Optional[tk.Frame] = None
+        self.cmd_container: Optional[tk.Frame] = None
+        self.cmd_text: Optional[tk.Text] = None
+        self.lbl_cmd_live: Optional[tk.Label] = None
+        self.btn_cmd_max: Optional[tk.Button] = None
+
+        if self.is_cmd_only:
+            self._build_cmd_console(self.root)
+        elif self.is_split_cmd:
+            self.ui_container = tk.Frame(self.root, bg=BG_APP, height=160)
+            self.ui_container.pack(side=tk.TOP, fill=tk.X)
+            self.ui_container.pack_propagate(False)
+            self._build_top_bar(self.ui_container)
+            self._build_main_stage(self.ui_container)
+            self._build_bottom_bar(self.ui_container)
+            self._build_cmd_console(self.root)
+        else:
+            self._build_top_bar(self.root)
+            self._build_main_stage(self.root)
+            self._build_bottom_bar(self.root)
+
+        # Start background clock tick, live CMD console tail & real-time SSE + polling sync
+        if not self.is_cmd_only:
+            self._tick_clock()
+            self._start_sync_thread()
+        if self.is_split_cmd or self.is_cmd_only:
+            self._poll_console_logs()
 
     def _apply_window_geometry(self) -> None:
-        """Configures fullscreen, half-screen (50% of 3.5" 480x320), or standard window."""
+        """Configures fullscreen, half-screen (50% of 3.5" 480x320), or split 480x320 CMD window."""
         sw = max(480, self.root.winfo_screenwidth() or 480)
         sh = max(320, self.root.winfo_screenheight() or 320)
 
@@ -151,6 +189,15 @@ class AiraScreenApp:
             self.root.geometry(f"{w}x{h}+{x}+{y}")
             self.root.config(cursor="")
             self.root.focus_force()
+        elif self.is_cmd_only:
+            self.root.attributes("-fullscreen", False)
+            self.root.minsize(220, 140)
+            base_w = min(sw, 480)
+            base_h = min(sh, 320)
+            h = base_h // 2
+            y = max(0, base_h - h)
+            self.root.geometry(f"{base_w}x{h}+0+{y}")
+            self.root.config(cursor="")
         else:
             self.root.geometry("480x320+0+0")
             self.root.minsize(320, 220)
@@ -161,21 +208,23 @@ class AiraScreenApp:
             else:
                 self.root.attributes("-fullscreen", False)
                 self.root.config(cursor="")
+                self.root.focus_force()
 
     def toggle_fullscreen(self) -> None:
-        if self.is_half_screen:
+        if self.is_half_screen or self.is_cmd_only:
             self.is_half_screen = False
+            self.is_cmd_only = False
             self.is_fullscreen = True
         else:
             self.is_fullscreen = not self.is_fullscreen
         self._apply_window_geometry()
 
-    def _build_top_bar(self) -> None:
-        """Top Status Bar (36px full, 24px half-screen)."""
-        bar_h = 24 if self.is_half_screen else 36
-        pad_y = (3, 1) if self.is_half_screen else (6, 2)
-        self.top_frame = tk.Frame(self.root, bg=BG_APP, height=bar_h)
-        self.top_frame.pack(side=tk.TOP, fill=tk.X, padx=8 if self.is_half_screen else 10, pady=pad_y)
+    def _build_top_bar(self, parent: tk.Misc) -> None:
+        """Top Status Bar (36px full, 24px compact)."""
+        bar_h = 24 if self.is_compact else 36
+        pad_y = (3, 1) if self.is_compact else (6, 2)
+        self.top_frame = tk.Frame(parent, bg=BG_APP, height=bar_h)
+        self.top_frame.pack(side=tk.TOP, fill=tk.X, padx=8 if self.is_compact else 10, pady=pad_y)
         self.top_frame.pack_propagate(False)
 
         # Left: Logo & Elder Greeting
@@ -211,11 +260,11 @@ class AiraScreenApp:
         )
         self.lbl_clock.pack(side=tk.LEFT)
 
-    def _build_main_stage(self) -> None:
-        """Center Display Stage: stacked card (fullscreen) or compact side-by-side (half-screen)."""
-        px = 8 if self.is_half_screen else 10
-        py = 2 if self.is_half_screen else 4
-        self.stage_frame = tk.Frame(self.root, bg=BG_APP)
+    def _build_main_stage(self, parent: tk.Misc) -> None:
+        """Center Display Stage: stacked card (fullscreen) or compact side-by-side (half/split)."""
+        px = 8 if self.is_compact else 10
+        py = 2 if self.is_compact else 4
+        self.stage_frame = tk.Frame(parent, bg=BG_APP)
         self.stage_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=px, pady=py)
 
         # Medicine Card Container
@@ -227,9 +276,9 @@ class AiraScreenApp:
             highlightbackground=BORDER_COLOR,
             highlightthickness=1,
         )
-        self.card_frame.pack(fill=tk.BOTH, expand=True, pady=1 if self.is_half_screen else 2)
+        self.card_frame.pack(fill=tk.BOTH, expand=True, pady=1 if self.is_compact else 2)
 
-        if self.is_half_screen:
+        if self.is_compact:
             # Horizontal split: medicine info on left, big green Mark Taken button on right
             info_col = tk.Frame(self.card_frame, bg=BG_CARD)
             info_col.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 4), pady=4)
@@ -278,6 +327,7 @@ class AiraScreenApp:
                 cursor="hand2",
                 padx=12,
                 pady=6,
+                takefocus=0,
                 command=self.on_take_dose_clicked,
             )
             self.btn_take.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 6), pady=6)
@@ -332,15 +382,15 @@ class AiraScreenApp:
             )
             self.btn_take.pack(fill=tk.X, padx=12, pady=(4, 8))
 
-    def _build_bottom_bar(self) -> None:
-        """Bottom Action Bar (54px full, 36px half-screen)."""
-        bar_h = 36 if self.is_half_screen else 54
-        px = 8 if self.is_half_screen else 10
-        py = (1, 4) if self.is_half_screen else (2, 8)
-        b_pad_y = 3 if self.is_half_screen else 8
-        b_pad_x = 6 if self.is_half_screen else 12
+    def _build_bottom_bar(self, parent: tk.Misc) -> None:
+        """Bottom Action Bar (54px full, 36px compact)."""
+        bar_h = 36 if self.is_compact else 54
+        px = 8 if self.is_compact else 10
+        py = (1, 4) if self.is_compact else (2, 8)
+        b_pad_y = 3 if self.is_compact else 8
+        b_pad_x = 6 if self.is_compact else 12
 
-        self.bottom_frame = tk.Frame(self.root, bg=BG_APP, height=bar_h)
+        self.bottom_frame = tk.Frame(parent, bg=BG_APP, height=bar_h)
         self.bottom_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=px, pady=py)
         self.bottom_frame.pack_propagate(False)
 
@@ -358,6 +408,7 @@ class AiraScreenApp:
             cursor="hand2",
             padx=b_pad_x,
             pady=b_pad_y,
+            takefocus=0,
             command=self.on_sos_clicked,
         )
         self.btn_sos.pack(side=tk.LEFT, fill=tk.Y, expand=True, padx=(0, 3))
@@ -376,6 +427,7 @@ class AiraScreenApp:
             cursor="hand2",
             padx=b_pad_x,
             pady=b_pad_y,
+            takefocus=0,
             command=self.on_doctor_clicked,
         )
         self.btn_doctor.pack(side=tk.LEFT, fill=tk.Y, expand=True, padx=3)
@@ -394,9 +446,185 @@ class AiraScreenApp:
             cursor="hand2",
             padx=b_pad_x,
             pady=b_pad_y,
+            takefocus=0,
             command=self.on_voice_talk_clicked,
         )
         self.btn_voice.pack(side=tk.RIGHT, fill=tk.Y, padx=(3, 0))
+
+    def _build_cmd_console(self, parent: tk.Misc) -> None:
+        """Builds CMD-style live boot, Wi-Fi, API & transcription console in the bottom half."""
+        self.cmd_container = tk.Frame(parent, bg="#0A0E14", bd=0)
+        self.cmd_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+
+        # Header Strip (20px)
+        cmd_hdr = tk.Frame(self.cmd_container, bg="#1E293B", height=20)
+        cmd_hdr.pack(side=tk.TOP, fill=tk.X)
+        cmd_hdr.pack_propagate(False)
+
+        tk.Label(
+            cmd_hdr,
+            text="C:\\AIRA> LIVE BOOT & VOICE CMD",
+            font=self.font_cmd_bold,
+            bg="#1E293B",
+            fg="#22C55E",
+            anchor="w",
+            padx=6,
+        ).pack(side=tk.LEFT)
+
+        if self.is_split_cmd:
+            self.btn_cmd_max = tk.Button(
+                cmd_hdr,
+                text="[MAX]",
+                font=self.font_cmd_bold,
+                bg="#334155",
+                fg="#F8FAFC",
+                activebackground="#475569",
+                activeforeground="#FFFFFF",
+                relief=tk.FLAT,
+                bd=0,
+                padx=5,
+                pady=0,
+                takefocus=0,
+                command=self.toggle_cmd_maximize,
+            )
+            self.btn_cmd_max.pack(side=tk.RIGHT, padx=(2, 4), pady=1)
+
+        tk.Button(
+            cmd_hdr,
+            text="[CLR]",
+            font=self.font_cmd_bold,
+            bg="#334155",
+            fg="#CBD5E1",
+            activebackground="#475569",
+            activeforeground="#FFFFFF",
+            relief=tk.FLAT,
+            bd=0,
+            padx=5,
+            pady=0,
+            takefocus=0,
+            command=self.clear_cmd_logs,
+        ).pack(side=tk.RIGHT, padx=2, pady=1)
+
+        # Bottom Live Ticker (20px) — shows live Wi-Fi wait, dB meter, partial Vosk transcription
+        self.lbl_cmd_live = tk.Label(
+            self.cmd_container,
+            text="> [BOOT] Starting AIRA console...",
+            font=self.font_cmd_bold,
+            bg="#05080C",
+            fg="#22C55E",
+            anchor="w",
+            padx=6,
+            pady=2,
+        )
+        self.lbl_cmd_live.pack(side=tk.BOTTOM, fill=tk.X)
+
+        # Scrolling Monospace Log Output
+        self.cmd_text = tk.Text(
+            self.cmd_container,
+            bg="#0A0E14",
+            fg="#E2E8F0",
+            font=self.font_cmd,
+            bd=0,
+            highlightthickness=0,
+            padx=6,
+            pady=3,
+            wrap=tk.WORD,
+            state=tk.DISABLED,
+            takefocus=0,
+        )
+        self.cmd_text.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        self.cmd_text.tag_configure("ok", foreground="#4ADE80")
+        self.cmd_text.tag_configure("warn", foreground="#FACC15")
+        self.cmd_text.tag_configure("err", foreground="#F87171")
+        self.cmd_text.tag_configure("user", foreground="#38BDF8")
+        self.cmd_text.tag_configure("aira", foreground="#F472B6")
+        self.cmd_text.tag_configure("wake", foreground="#FB923C")
+        self.cmd_text.tag_configure("dim", foreground="#94A3B8")
+
+    def toggle_cmd_maximize(self) -> None:
+        """Expands the CMD log view to full 480x320 or restores 50/50 split with Elder UI."""
+        if not self.ui_container or not self.cmd_container:
+            return
+        self.cmd_maximized = not self.cmd_maximized
+        if self.cmd_maximized:
+            self.ui_container.pack_forget()
+            if self.btn_cmd_max:
+                self.btn_cmd_max.config(text="[SPLIT]")
+        else:
+            self.cmd_container.pack_forget()
+            self.ui_container.pack(side=tk.TOP, fill=tk.X)
+            self.cmd_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+            if self.btn_cmd_max:
+                self.btn_cmd_max.config(text="[MAX]")
+
+    def clear_cmd_logs(self) -> None:
+        reset_console_log()
+        self._last_cmd_snapshot = ()
+        if self.cmd_text:
+            self.cmd_text.config(state=tk.NORMAL)
+            self.cmd_text.delete("1.0", tk.END)
+            self.cmd_text.config(state=tk.DISABLED)
+
+    @staticmethod
+    def _classify_cmd_tag(line: str) -> str:
+        low = line.lower()
+        if line.startswith("====") or line.startswith("---"):
+            return "dim"
+        if "you :" in low or "you:" in low or "you said" in low:
+            return "user"
+        if "aira:" in low or "aira :" in low or "aira reminder" in low:
+            return "aira"
+        if "error" in low or "failed" in low or "sos" in low or "❌" in line or "🚨" in line:
+            return "err"
+        if "wake" in low or "recording" in low or "button" in low or "enter" in low or "🎯" in line or "🔴" in line:
+            return "wake"
+        if "waiting" in low or "retry" in low or "waking" in low or "offline" in low or "⏳" in line or "⚠️" in line:
+            return "warn"
+        if "ready" in low or "online" in low or "connected" in low or "active" in low or "✅" in line or "🟢" in line:
+            return "ok"
+        return ""
+
+    def _read_best_console_lines(self) -> List[str]:
+        lines = read_console_tail(120)
+        if lines:
+            return lines
+        # Fallback: inspect systemd user log on Pi if aira_boot hasn't written CONSOLE_LOG_FILE yet
+        svc_log = os.path.expanduser("~/aira/logs/aira-chat.log")
+        if os.path.exists(svc_log):
+            try:
+                with open(svc_log, "r", encoding="utf-8", errors="replace") as fh:
+                    return [ln.rstrip("\r\n") for ln in fh.readlines()[-120:] if ln.strip()]
+            except Exception:
+                pass
+        return ["[BOOT] Waiting for AIRA voice daemon logs..."]
+
+    def _poll_console_logs(self) -> None:
+        """Refreshes CMD log scrollback and real-time voice transcription ticker."""
+        try:
+            lines = self._read_best_console_lines()
+            snapshot = tuple(lines)
+            if self.cmd_text and snapshot != self._last_cmd_snapshot:
+                self._last_cmd_snapshot = snapshot
+                self.cmd_text.config(state=tk.NORMAL)
+                self.cmd_text.delete("1.0", tk.END)
+                for idx, ln in enumerate(lines):
+                    tag = self._classify_cmd_tag(ln)
+                    suffix = "\n" if idx < len(lines) - 1 else ""
+                    if tag:
+                        self.cmd_text.insert(tk.END, ln + suffix, tag)
+                    else:
+                        self.cmd_text.insert(tk.END, ln + suffix)
+                self.cmd_text.see(tk.END)
+                self.cmd_text.config(state=tk.DISABLED)
+
+            live = get_live_status()
+            if live and live != self._last_live_status and self.lbl_cmd_live:
+                self._last_live_status = live
+                color = "#FB923C" if live.startswith("REC") else ("#FACC15" if "Waiting" in live or "Waking" in live else "#22C55E")
+                self.lbl_cmd_live.config(text=f"> {live}", fg=color)
+        except Exception:
+            pass
+        self.root.after(180, self._poll_console_logs)
 
     def _tick_clock(self) -> None:
         """Updates live clock every second and syncs live voice-recording button state."""
@@ -653,13 +881,15 @@ def main() -> None:
     parser.add_argument("--access-code", default=os.environ.get("AIRA_ACCESS_CODE", "AIRA-7K3Q"), help="Elder access code")
     parser.add_argument("--pin", default=os.environ.get("AIRA_PIN", "1234"), help="Elder 4-digit PIN")
     parser.add_argument("--fullscreen", action="store_true", help="Launch in fullscreen mode (for 3.5-inch Pi LCD)")
-    parser.add_argument("--half-screen", action="store_true", help="Launch in half-screen mode (50% of 3.5-inch 480x320 LCD)")
+    parser.add_argument("--half-screen", action="store_true", help="Launch in half-screen mode (half of 3.5-inch 480x320 LCD)")
     parser.add_argument("--half-pos", default="top", choices=["top", "bottom", "left", "right"], help="Half-screen dock position (default: top)")
+    parser.add_argument("--split-cmd", action="store_true", help="Split 3.5-inch screen: top half AIRA UI + bottom half live CMD boot & transcribe logs")
+    parser.add_argument("--cmd-half", action="store_true", help="Standalone bottom half CMD live log & transcription window only")
     parser.add_argument("--no-audio", action="store_true", help="Disable voice speech feedback")
     args = parser.parse_args()
 
     client = None
-    if AiraApiClient:
+    if AiraApiClient and not args.cmd_half:
         client = AiraApiClient(base_url=args.api_url, access_code=args.access_code, pin=args.pin)
 
     root = tk.Tk()
@@ -669,6 +899,8 @@ def main() -> None:
         fullscreen=args.fullscreen,
         half_screen=args.half_screen,
         half_pos=args.half_pos,
+        split_cmd=args.split_cmd,
+        cmd_only=args.cmd_half,
         enable_audio=not args.no_audio,
     )
     root.mainloop()

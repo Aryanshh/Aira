@@ -32,6 +32,8 @@ CACHE_FILE = os.path.join(_TMP_DIR, "aira_sync_cache.json")
 TOUCH_WAKE_FILE = os.path.join(_TMP_DIR, "aira_touch_wake")
 TOUCH_STOP_FILE = os.path.join(_TMP_DIR, "aira_touch_stop")
 RECORDING_FLAG_FILE = os.path.join(_TMP_DIR, "aira_is_recording")
+CONSOLE_LOG_FILE = os.path.join(_TMP_DIR, "aira_console.log")
+LIVE_STATUS_FILE = os.path.join(_TMP_DIR, "aira_live_status.txt")
 
 
 def load_aira_env() -> List[str]:
@@ -90,6 +92,7 @@ def wait_for_internet_and_backend(
     internet_ok = is_local
 
     print(f"🌐 Checking connectivity ({target})...")
+    set_live_status(f"[NET] Checking connectivity ({target})...")
     while time.time() < deadline:
         if not internet_ok:
             try:
@@ -97,9 +100,12 @@ def wait_for_internet_and_backend(
                 sock.close()
                 internet_ok = True
                 print("✅ Internet connection active! Waking AIRA backend...")
+                set_live_status("[NET] Wi-Fi connected! Waking AIRA backend...")
             except OSError:
                 remaining = max(0, int(deadline - time.time()))
-                print(f"⏳ Waiting for Wi-Fi / internet... ({remaining}s left)")
+                msg = f"⏳ Waiting for Wi-Fi / internet... ({remaining}s left)"
+                print(msg)
+                set_live_status(msg)
                 time.sleep(check_interval)
                 continue
 
@@ -108,13 +114,17 @@ def wait_for_internet_and_backend(
             with urllib.request.urlopen(req, timeout=8) as resp:
                 if 200 <= resp.status < 300:
                     print(f"🟢 AIRA Backend is online and ready ({target})!")
+                    set_live_status("[API] AIRA Cloud online and ready!")
                     return True
         except Exception:
             remaining = max(0, int(deadline - time.time()))
-            print(f"⏳ Backend waking up or unreachable, retrying... ({remaining}s left)")
+            msg = f"⏳ Backend waking up or unreachable, retrying... ({remaining}s left)"
+            print(msg)
+            set_live_status(msg)
             time.sleep(check_interval)
 
     print("⚠️ Network/backend wait timed out; continuing with offline cache fallback.")
+    set_live_status("[NET] Offline cache mode active")
     return False
 
 
@@ -167,6 +177,73 @@ def set_recording_state(active: bool) -> None:
 def is_recording_active() -> bool:
     """Returns True if aira_chat.py is actively recording user speech."""
     return os.path.exists(RECORDING_FLAG_FILE)
+
+
+_console_log_lock = threading.Lock()
+
+
+def reset_console_log(header: str | None = None) -> None:
+    """Clears the live 3.5-inch CMD log buffer for a clean boot/run view."""
+    with _console_log_lock:
+        try:
+            with open(CONSOLE_LOG_FILE, "w", encoding="utf-8") as fh:
+                if header:
+                    fh.write(header.rstrip("\n") + "\n")
+        except Exception:
+            pass
+
+
+def append_console_log(line: str, max_lines: int = 350) -> None:
+    """Appends one clean log line to CONSOLE_LOG_FILE and trims old history."""
+    cleaned = line.rstrip("\r\n")
+    if not cleaned:
+        return
+    with _console_log_lock:
+        try:
+            with open(CONSOLE_LOG_FILE, "a", encoding="utf-8") as fh:
+                fh.write(cleaned + "\n")
+            if os.path.getsize(CONSOLE_LOG_FILE) > 48 * 1024:
+                with open(CONSOLE_LOG_FILE, "r", encoding="utf-8", errors="replace") as fh:
+                    lines = fh.readlines()
+                if len(lines) > max_lines:
+                    with open(CONSOLE_LOG_FILE, "w", encoding="utf-8") as fh:
+                        fh.writelines(lines[-max_lines:])
+        except Exception:
+            pass
+
+
+def set_live_status(text: str) -> None:
+    """Publishes single-line real-time mic meter / partial transcript for CMD ticker."""
+    try:
+        tmp_path = f"{LIVE_STATUS_FILE}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            fh.write(text.strip())
+        os.replace(tmp_path, LIVE_STATUS_FILE)
+    except Exception:
+        pass
+
+
+def get_live_status() -> str:
+    """Reads the latest real-time mic meter / partial transcript line."""
+    try:
+        if os.path.exists(LIVE_STATUS_FILE):
+            with open(LIVE_STATUS_FILE, "r", encoding="utf-8", errors="replace") as fh:
+                return fh.read().strip()
+    except Exception:
+        pass
+    return ""
+
+
+def read_console_tail(max_lines: int = 120) -> List[str]:
+    """Reads the most recent log lines from CONSOLE_LOG_FILE."""
+    try:
+        if os.path.exists(CONSOLE_LOG_FILE):
+            with open(CONSOLE_LOG_FILE, "r", encoding="utf-8", errors="replace") as fh:
+                lines = [ln.rstrip("\r\n") for ln in fh.readlines() if ln.strip()]
+                return lines[-max_lines:]
+    except Exception:
+        pass
+    return []
 
 
 class AiraApiClient:

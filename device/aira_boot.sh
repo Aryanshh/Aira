@@ -15,21 +15,31 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOG_DIR="${HOME}/aira/logs"
 mkdir -p "$LOG_DIR"
+CONSOLE_LOG="/tmp/aira_console.log"
+LIVE_STATUS="/tmp/aira_live_status.txt"
+: > "$CONSOLE_LOG"
+printf "[BOOT] Starting AIRA Auto-Boot...\n" > "$LIVE_STATUS"
+
+log_boot() {
+  echo "$*"
+  echo "$*" >> "$CONSOLE_LOG"
+}
 
 # Export user runtime env required by PipeWire (paplay/pactl) & Bluetooth audio
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
 export PYTHONUNBUFFERED=1
+export AIRA_BOOT_LOG_ACTIVE=1
 
-echo "===================================================================="
-echo "🌸 [$(date '+%Y-%m-%d %H:%M:%S')] AIRA Auto-Boot Starting..."
-echo "   Repo Dir: $REPO_DIR"
-echo "===================================================================="
+log_boot "===================================================================="
+log_boot "🌸 [$(date '+%H:%M:%S')] AIRA Auto-Boot Starting..."
+log_boot "   Repo Dir: $REPO_DIR"
+log_boot "===================================================================="
 
 # Load device/.env or ~/aira/.env if present
 for ENV_FILE in "$SCRIPT_DIR/.env" "${HOME}/aira/.env" "$REPO_DIR/.env"; do
   if [ -f "$ENV_FILE" ]; then
-    echo "📄 Loading config from $ENV_FILE"
+    log_boot "📄 Loading config from $ENV_FILE"
     set -a
     # shellcheck disable=SC1090
     source "$ENV_FILE"
@@ -54,17 +64,18 @@ for CAND in \
 done
 
 if [ -z "$PYTHON_BIN" ]; then
-  echo "❌ Error: No python3 interpreter found!"
+  log_boot "❌ Error: No python3 interpreter found!"
   exit 1
 fi
-echo "🐍 Using Python: $PYTHON_BIN"
+log_boot "🐍 Using Python: $PYTHON_BIN"
 
 # Wait up to 25 seconds for PipeWire / PulseAudio user audio server on boot
 if command -v pactl >/dev/null 2>&1; then
-  echo "🔊 Waiting for PipeWire / PulseAudio session..."
+  log_boot "🔊 Waiting for PipeWire / PulseAudio session..."
+  printf "[AUDIO] Waiting for PipeWire/PulseAudio...\n" > "$LIVE_STATUS"
   for i in $(seq 1 25); do
     if pactl info >/dev/null 2>&1; then
-      echo "✅ Audio server ready."
+      log_boot "✅ Audio server ready."
       break
     fi
     sleep 1
@@ -73,9 +84,10 @@ fi
 
 # Best-effort Bluetooth reconnect for Mivi Play speaker (allow Bluetooth radio 3s to settle)
 sleep 3
-echo "📡 Checking Mivi Play Bluetooth speaker..."
+log_boot "📡 Checking Mivi Play Bluetooth speaker..."
+printf "[BT] Connecting Mivi Play speaker...\n" > "$LIVE_STATUS"
 export SCRIPT_DIR_PY="$SCRIPT_DIR"
-"$PYTHON_BIN" - << 'PY' || true
+"$PYTHON_BIN" - << 'PY' 2>&1 | tee -a "$CONSOLE_LOG" || true
 import sys, os
 sys.path.insert(0, os.environ.get("SCRIPT_DIR_PY", ""))
 try:
@@ -91,7 +103,8 @@ PY
 
 # Launch AIRA companion in auto-boot mode (waits for Wi-Fi/Render + listens hands-free)
 cd "$REPO_DIR" || exit 1
-echo "🚀 Launching AIRA Companion -> Backend: $AIRA_API_URL"
+log_boot "🚀 Launching AIRA Companion -> Backend: $AIRA_API_URL"
+printf "[NET] Connecting Wi-Fi & AIRA Cloud...\n" > "$LIVE_STATUS"
 exec "$PYTHON_BIN" "$SCRIPT_DIR/aira_chat.py" \
   --auto-boot \
   --wait-timeout 90 \
