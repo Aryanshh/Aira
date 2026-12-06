@@ -16,13 +16,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import threading
 import time
 import wave
+from typing import Callable, Optional
 
 VOICE_PROFILES = {
     "swara": {
@@ -59,6 +63,30 @@ VOICE_PROFILES = {
 
 DEFAULT_TMP_WAV = "/tmp/aira_tts_output.wav"
 DEFAULT_PAD_WAV = "/tmp/aira_tts_padded.wav"
+DEFAULT_KEEPALIVE_WAV = "/tmp/aira_bt_keepalive.wav"
+
+_tts_playback_lock = threading.RLock()
+_keepalive_running = False
+_keepalive_thread: Optional[threading.Thread] = None
+_trusted_bt_macs: set[str] = set()
+_suspend_module_unloaded = False
+
+
+def _disable_pulse_idle_suspend() -> None:
+    """Prevents PipeWire/PulseAudio from suspending the Bluetooth audio sink on idle."""
+    global _suspend_module_unloaded
+    if _suspend_module_unloaded or not shutil.which("pactl"):
+        return
+    _suspend_module_unloaded = True
+    try:
+        subprocess.run(
+            ["pactl", "unload-module", "module-suspend-on-idle"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+        )
+    except Exception:
+        pass
 
 
 def find_bluetooth_sink() -> str | None:
@@ -77,9 +105,12 @@ def find_bluetooth_sink() -> str | None:
 
 
 def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mivi", "stone 620", "stone")) -> str | None:
-    """Auto-connects to Mivi Play (or paired speaker) via bluetoothctl if disconnected, and sets as default sink."""
+    """Auto-connects to Mivi Play (or paired speaker) via bluetoothctl if disconnected, and keeps default sink active."""
+    _disable_pulse_idle_suspend()
     sink = find_bluetooth_sink()
     if sink:
+        if shutil.which("pactl"):
+            subprocess.run(["pactl", "set-default-sink", sink], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         return sink
 
     if not shutil.which("bluetoothctl"):
@@ -103,6 +134,9 @@ def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mi
                 break
 
         if mac:
+            if mac not in _trusted_bt_macs:
+                _trusted_bt_macs.add(mac)
+                subprocess.run(["bluetoothctl", "trust", mac], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             print(f"📡 Connecting to {speaker_name} ({mac})...")
             subprocess.run(["bluetoothctl", "connect", mac], capture_output=True, text=True, timeout=12)
             time.sleep(2)
@@ -116,6 +150,96 @@ def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mi
         print(f"Notice: Bluetooth speaker connect check: {e}", file=sys.stderr)
 
     return find_bluetooth_sink()
+
+
+def _ensure_keepalive_wav(path: str = DEFAULT_KEEPALIVE_WAV) -> str:
+    """Creates a 0.35s inaudible (-80dBFS) A2DP keep-alive WAV so Bluetooth speakers never sleep."""
+    if os.path.exists(path):
+        return path
+    sr = 22050
+    n_samples = int(sr * 0.35)
+    frames = bytearray()
+    for i in range(n_samples):
+        # Smooth Hann envelope at +/- 3 LSB (~ -80 dBFS: completely silent to ears, non-zero PCM for A2DP)
+        env = 0.5 * (1.0 - math.cos(2.0 * math.pi * i / max(1, n_samples - 1)))
+        val = int(round(3.0 * env * math.sin(2.0 * math.pi * 40.0 * i / sr)))
+        frames.extend(struct.pack("<h", val))
+    with wave.open(path, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(bytes(frames))
+    return path
+
+
+def start_speaker_keepalive(
+    interval_sec: float | None = None,
+    should_skip_fn: Optional[Callable[[], bool]] = None,
+) -> None:
+    """
+    Starts a background monitor that:
+      1. Auto-reconnects Mivi Play immediately if Bluetooth drops
+      2. Sends a silent -80dBFS A2DP frame every ~20s so Mivi Play hardware never auto-powers off
+    """
+    global _keepalive_running, _keepalive_thread
+    if _keepalive_running or sys.platform != "linux":
+        return
+
+    if interval_sec is None:
+        try:
+            interval_sec = float(os.environ.get("AIRA_SPEAKER_KEEPALIVE_SEC", "20"))
+        except ValueError:
+            interval_sec = 20.0
+    interval_sec = max(8.0, float(interval_sec))
+
+    _keepalive_running = True
+    try:
+        keep_wav = _ensure_keepalive_wav()
+    except Exception:
+        keep_wav = None
+
+    def _keepalive_loop() -> None:
+        was_connected = bool(find_bluetooth_sink())
+        while _keepalive_running:
+            try:
+                sink = find_bluetooth_sink()
+                if not sink:
+                    if was_connected:
+                        print("📡 Bluetooth speaker disconnected — reconnecting automatically...")
+                        was_connected = False
+                    sink = auto_connect_speaker()
+                    if sink:
+                        was_connected = True
+                else:
+                    was_connected = True
+
+                if sink and keep_wav and shutil.which("paplay"):
+                    paused = bool(should_skip_fn and should_skip_fn())
+                    if not paused and _tts_playback_lock.acquire(blocking=False):
+                        try:
+                            subprocess.run(
+                                ["paplay", "-d", sink, keep_wav],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                timeout=4.0,
+                            )
+                        finally:
+                            _tts_playback_lock.release()
+            except Exception:
+                pass
+
+            # Interruptible sleep
+            deadline = time.monotonic() + interval_sec
+            while _keepalive_running and time.monotonic() < deadline:
+                time.sleep(0.5)
+
+    _keepalive_thread = threading.Thread(target=_keepalive_loop, daemon=True)
+    _keepalive_thread.start()
+
+
+def stop_speaker_keepalive() -> None:
+    global _keepalive_running
+    _keepalive_running = False
 
 
 # Aliases for backwards compatibility
@@ -145,23 +269,24 @@ def pad_wav(src_path: str, dst_path: str, lead_sec: float = 0.6, tail_sec: float
 
 def play_audio(wav_path: str, sink: str | None = None) -> None:
     """Plays audio through PipeWire/Pulse (paplay) or ALSA (aplay), prioritizing Mivi Play / Bluetooth."""
-    target_sink = sink or auto_connect_speaker()
+    with _tts_playback_lock:
+        target_sink = sink or auto_connect_speaker()
 
-    if shutil.which("paplay"):
-        cmd = ["paplay"]
-        if target_sink:
-            cmd.extend(["-d", target_sink])
-        cmd.append(wav_path)
-    elif shutil.which("aplay"):
-        cmd = ["aplay", wav_path]
-    else:
-        print(f"Error: Neither paplay nor aplay is available to play {wav_path}", file=sys.stderr)
-        return
+        if shutil.which("paplay"):
+            cmd = ["paplay"]
+            if target_sink:
+                cmd.extend(["-d", target_sink])
+            cmd.append(wav_path)
+        elif shutil.which("aplay"):
+            cmd = ["aplay", wav_path]
+        else:
+            print(f"Error: Neither paplay nor aplay is available to play {wav_path}", file=sys.stderr)
+            return
 
-    try:
-        subprocess.run(cmd, check=True)
-    except subprocess.CalledProcessError as err:
-        print(f"Audio playback error: {err}", file=sys.stderr)
+        try:
+            subprocess.run(cmd, check=True)
+        except subprocess.CalledProcessError as err:
+            print(f"Audio playback error: {err}", file=sys.stderr)
 
 
 async def synth_edge_tts(text: str, voice: str, out_wav: str) -> bool:

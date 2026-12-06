@@ -67,10 +67,17 @@ except ImportError:
 
 # Modular TTS engine from aira_tts
 try:
-    from aira_tts import auto_connect_speaker, speak as tts_speak
+    from aira_tts import (
+        auto_connect_speaker,
+        speak as tts_speak,
+        start_speaker_keepalive,
+        stop_speaker_keepalive,
+    )
 except ImportError:
     auto_connect_speaker = None
     tts_speak = None
+    start_speaker_keepalive = None
+    stop_speaker_keepalive = None
 
 # Webapp API Client & boot helpers
 try:
@@ -104,12 +111,14 @@ except ImportError:
 try:
     from aira_button import (
         DEFAULT_BUTTON_GPIO,
+        DEFAULT_SOS_GPIO,
         PushButtonWatcher,
         gpio_to_physical_pin,
         parse_button_gpio,
     )
 except ImportError:
     DEFAULT_BUTTON_GPIO = 26
+    DEFAULT_SOS_GPIO = 5
     PushButtonWatcher = None  # type: ignore
     gpio_to_physical_pin = lambda pin: None  # noqa: E731
     parse_button_gpio = lambda raw, default=26: None  # noqa: E731
@@ -1156,7 +1165,7 @@ class MedicineAlarmDaemon:
         if evt_type == "sos_updated" and evt.get("status") == "active":
             src = evt.get("source", "")
             sos_id = str(evt.get("version") or evt.get("timestamp") or "")
-            if src not in ("voice_hardware", "35inch_screen") and sos_id != self._last_announced_sos_id:
+            if src != "device" and sos_id != self._last_announced_sos_id:
                 self._last_announced_sos_id = sos_id
                 elder_name = self.api_client.get_preferred_name()
                 msg = f"सावधान {elder_name}! वेब ऐप पर आपातकाल अलर्ट (SOS) सक्रिय हुआ है।"
@@ -1561,6 +1570,7 @@ def run_chat_loop(
     wait_timeout: int = 90,
     mic_gain: float = DEFAULT_MIC_GAIN,
     button_gpio: str | int | None = None,
+    sos_gpio: str | int | None = None,
 ) -> None:
     """Full-scale AIRA Companion synced with FastAPI Webapp (auto-boot & hybrid wake ready)."""
     _install_console_tee()
@@ -1575,7 +1585,7 @@ def run_chat_loop(
     if wait_network:
         wait_for_internet_and_backend(target_api, max_wait_sec=wait_timeout)
 
-    # Ensure Mivi Play Bluetooth speaker & USB mic ALSA volume are ready
+    # Ensure Mivi Play Bluetooth speaker & USB mic ALSA volume are ready + keep BT alive 24/7
     if auto_connect_speaker and not sink:
         try:
             detected_sink = auto_connect_speaker()
@@ -1583,6 +1593,8 @@ def run_chat_loop(
                 sink = detected_sink
         except Exception:
             pass
+    if start_speaker_keepalive:
+        start_speaker_keepalive(should_skip_fn=lambda: _audio_lock.locked() or _mic_lock.locked())
     ensure_alsa_mic_volume()
 
     input_dev = find_usb_input_device(device_hint)
@@ -1610,9 +1622,12 @@ def run_chat_loop(
         except Exception as e:
             print(f"⚠️ Could not load Vosk model ({e}); falling back to Enter/Touchscreen/Button trigger.")
 
-    # Initialize optional 2-wire GPIO Push Button switch (default BCM GPIO 26 / Physical Pin 37 + GND Pin 39)
+    # Initialize optional 2-wire GPIO Push Button switches:
+    #   Talk Switch -> BCM GPIO 26 (Pin 37) + GND (Pin 39)
+    #   SOS Switch  -> BCM GPIO 5  (Pin 29) + GND (Pin 30)
     resolved_btn_gpio = parse_button_gpio(
-        button_gpio if button_gpio is not None else os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO))
+        button_gpio if button_gpio is not None else os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO)),
+        default=DEFAULT_BUTTON_GPIO,
     )
     button_watcher = PushButtonWatcher(gpio_pin=resolved_btn_gpio) if PushButtonWatcher else None
     button_ok = button_watcher.start() if button_watcher else False
@@ -1622,23 +1637,38 @@ def run_chat_loop(
         else (button_watcher.backend if button_watcher else "disabled")
     )
 
+    resolved_sos_gpio = parse_button_gpio(
+        sos_gpio if sos_gpio is not None else os.environ.get("AIRA_SOS_GPIO", str(DEFAULT_SOS_GPIO)),
+        default=DEFAULT_SOS_GPIO,
+    )
+    if resolved_sos_gpio is not None and resolved_sos_gpio == resolved_btn_gpio:
+        resolved_sos_gpio = None
+    sos_watcher = PushButtonWatcher(gpio_pin=resolved_sos_gpio, debounce_sec=0.07) if PushButtonWatcher else None
+    sos_ok = sos_watcher.start() if sos_watcher else False
+    sos_summary = (
+        f"Active on GPIO {resolved_sos_gpio} (Pin {gpio_to_physical_pin(resolved_sos_gpio) or '?'}) [{sos_watcher.backend}]"
+        if (sos_watcher and sos_ok)
+        else (sos_watcher.backend if sos_watcher else "disabled")
+    )
+
     if vosk_model is not None:
-        interaction_desc = "Hands-free 'Hey Aira' + [ENTER] Key + 2-Wire Push Button + 3.5\" Touch + Alarms"
+        interaction_desc = "Hands-free 'Hey Aira' + [ENTER] Key + Push/SOS Buttons + 3.5\" Touch"
     elif has_tty:
-        interaction_desc = "Push-to-Talk [ENTER] Key + 2-Wire Push Button + 3.5\" Touch + Alarms"
+        interaction_desc = "Push-to-Talk [ENTER] Key + Push/SOS Buttons + 3.5\" Touch"
     else:
-        interaction_desc = "2-Wire Push Button + [ENTER] on Screen + 3.5\" Touch + Alarms (No Vosk model found)"
+        interaction_desc = "Push/SOS Buttons + [ENTER] on Screen + 3.5\" Touch (No Vosk)"
 
     print("\n" + "=" * 68)
     print("🌸 AIRA Professional Voice Companion & Webapp Hardware Node")
     print(f"   Input Mic    : [{input_dev}] {dev_name} (Gain: {mic_gain:.1f}x Boya Boost)")
-    print(f"   Output TTS   : Voice '{voice}' (hi-IN-SwaraNeural on Mivi Play)")
+    print(f"   Output TTS   : Voice '{voice}' (hi-IN-SwaraNeural | BT Keep-Alive ON)")
     print(f"   AI Engine    : {bot.get_engine_name()}")
     print(f"   Webapp Sync  : {'🟢 Connected' if synced else '🟠 Offline Cache'} ({client.base_url})")
     print(f"   Elder Profile: {elder_name} (Code: {client.access_code})")
     print(f"   Medicines    : {med_count} scheduled doses today")
     print(f"   Doctor       : {doc_str}")
-    print(f"   Push Button  : {btn_summary}")
+    print(f"   Talk Button  : {btn_summary}")
+    print(f"   SOS Button   : {sos_summary}")
     print(f"   Interaction  : {interaction_desc}")
     print("=" * 68 + "\n")
 
@@ -1647,7 +1677,36 @@ def run_chat_loop(
     consume_touch_stop()
     if button_watcher:
         button_watcher.clear_events()
+    if sos_watcher:
+        sos_watcher.clear_events()
     set_recording_state(False)
+
+    # Background hardware SOS push-button monitor (fires immediately anytime)
+    sos_monitor_active = threading.Event()
+    sos_monitor_active.set()
+
+    def _sos_button_monitor() -> None:
+        last_sos_at = 0.0
+        while sos_monitor_active.is_set():
+            if sos_watcher and sos_ok and sos_watcher.consume_press():
+                now_mono = time.monotonic()
+                if now_mono - last_sos_at >= 2.5:
+                    last_sos_at = now_mono
+                    print("\n🚨 [HARDWARE SOS BUTTON PRESSED!] Sending emergency alert...")
+                    set_live_status("🚨 HARDWARE SOS EMERGENCY TRIGGERED!")
+                    ok_sos = client.trigger_sos(source="device")
+                    print(f"🚨 [SOS Sync]: {'Cloud + Caregiver Dashboard alerted!' if ok_sos else 'Queued offline/retrying'}")
+                    try:
+                        generate_and_play_alarm_chime(sink=sink)
+                        sos_msg = f"आपातकाल अलर्ट {elder_name}! मैंने तुरंत आपके परिवार और डॉक्टर को इमरजेंसी एसओएस संदेश भेज दिया है। घबराइए मत, मदद रास्ते में है।"
+                        speak_aira(sos_msg, voice=voice, sink=sink)
+                    except Exception:
+                        pass
+                    set_live_status("🚨 SOS ACTIVE — Caregivers Notified!")
+            time.sleep(0.05)
+
+    if sos_watcher and sos_ok:
+        threading.Thread(target=_sos_button_monitor, daemon=True).start()
 
     # Step 2: Speak bilingual bootup greeting first so alarm daemon never interrupts it
     greeting = get_proactive_greeting(client)
@@ -1682,9 +1741,14 @@ def run_chat_loop(
             )
 
             if action == "exit":
+                sos_monitor_active.clear()
+                if stop_speaker_keepalive:
+                    stop_speaker_keepalive()
                 alarm_daemon.stop()
                 if button_watcher:
                     button_watcher.stop()
+                if sos_watcher:
+                    sos_watcher.stop()
                 farewell = f"नमस्ते {elder_name}! अपना ख्याल रखिएगा, आपका दिन मंगलमय हो।"
                 print(f"🌸 AIRA: \"{farewell}\"")
                 speak_aira(farewell, voice=voice, sink=sink)
@@ -1730,9 +1794,14 @@ def run_chat_loop(
             time.sleep(0.3)
 
         except KeyboardInterrupt:
+            sos_monitor_active.clear()
+            if stop_speaker_keepalive:
+                stop_speaker_keepalive()
             alarm_daemon.stop()
             if button_watcher:
                 button_watcher.stop()
+            if sos_watcher:
+                sos_watcher.stop()
             print("\n🛑 Stopped by user.")
             break
         except Exception as err:
@@ -1800,7 +1869,8 @@ def main() -> None:
     parser.add_argument("--wait-network", action="store_true", help="Wait for internet and wake backend API before greeting")
     parser.add_argument("--wait-timeout", type=int, default=90, help="Max seconds to wait for network/backend on boot (default: 90)")
     parser.add_argument("--mic-gain", type=float, default=DEFAULT_MIC_GAIN, help="Software mic preamp gain for quiet Boya mics (default: 2.5)")
-    parser.add_argument("--button-gpio", default=os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO)), help="BCM GPIO pin for 2-wire push button switch to GND (default: 26 / Physical Pin 37; 'off' to disable)")
+    parser.add_argument("--button-gpio", default=os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO)), help="BCM GPIO pin for 2-wire Talk push button to GND (default: 26 / Physical Pin 37; 'off' to disable)")
+    parser.add_argument("--sos-gpio", default=os.environ.get("AIRA_SOS_GPIO", str(DEFAULT_SOS_GPIO)), help="BCM GPIO pin for 2-wire SOS emergency push button to GND (default: 5 / Physical Pin 29; 'off' to disable)")
     parser.add_argument("--auto-boot", action="store_true", help="Boot mode: waits for network/Render backend and enables hands-free wake word")
 
     args = parser.parse_args()
@@ -1830,6 +1900,7 @@ def main() -> None:
             wait_timeout=args.wait_timeout,
             mic_gain=args.mic_gain,
             button_gpio=args.button_gpio,
+            sos_gpio=args.sos_gpio,
         )
 
 

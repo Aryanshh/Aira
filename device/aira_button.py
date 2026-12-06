@@ -25,6 +25,7 @@ import time
 from typing import Optional
 
 DEFAULT_BUTTON_GPIO = 26
+DEFAULT_SOS_GPIO = 5
 
 BCM_TO_PHYSICAL = {
     2: 3, 3: 5, 4: 7, 17: 11, 27: 13, 22: 15, 10: 19, 9: 21, 11: 23,
@@ -338,40 +339,55 @@ class PushButtonWatcher:
 def main() -> None:
     import argparse
 
-    parser = argparse.ArgumentParser(description="AIRA 2-Wire Push Button Hardware Test")
+    parser = argparse.ArgumentParser(description="AIRA 2-Wire Push Button & SOS Button Hardware Test")
     parser.add_argument(
         "--gpio",
         default=os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO)),
-        help=f"BCM GPIO pin (default: {DEFAULT_BUTTON_GPIO} -> Physical Pin 37)",
+        help=f"Talk Button BCM GPIO pin (default: {DEFAULT_BUTTON_GPIO} -> Physical Pin 37)",
+    )
+    parser.add_argument(
+        "--sos-gpio",
+        default=os.environ.get("AIRA_SOS_GPIO", str(DEFAULT_SOS_GPIO)),
+        help=f"SOS Button BCM GPIO pin (default: {DEFAULT_SOS_GPIO} -> Physical Pin 29)",
     )
     args = parser.parse_args()
 
-    pin = parse_button_gpio(args.gpio)
-    watcher = PushButtonWatcher(gpio_pin=pin)
-    ok = watcher.start()
+    talk_pin = parse_button_gpio(args.gpio, default=DEFAULT_BUTTON_GPIO)
+    sos_pin = parse_button_gpio(args.sos_gpio, default=DEFAULT_SOS_GPIO)
 
-    phys = watcher.physical_pin or "?"
-    print("============================================================")
-    print("🔘 AIRA 2-Wire Push Button Test")
-    print(f"   Wiring : BCM GPIO {pin} (Physical Pin {phys}) + GND (Pin 39)")
-    print(f"   Status : {'ACTIVE' if ok else 'INACTIVE'} [{watcher.backend}]")
-    print("============================================================")
-    if not ok:
+    talk_watcher = PushButtonWatcher(gpio_pin=talk_pin)
+    sos_watcher = PushButtonWatcher(gpio_pin=sos_pin)
+    talk_ok = talk_watcher.start()
+    sos_ok = sos_watcher.start()
+
+    print("=================================================================")
+    print("🔘 AIRA 2-Wire Hardware Buttons Test")
+    print(f"   Talk Button : BCM GPIO {talk_pin} (Pin {talk_watcher.physical_pin or '?'}) + GND (Pin 39) -> {'ACTIVE' if talk_ok else 'INACTIVE'} [{talk_watcher.backend}]")
+    print(f"   SOS Button  : BCM GPIO {sos_pin} (Pin {sos_watcher.physical_pin or '?'}) + GND (Pin 30) -> {'ACTIVE' if sos_ok else 'INACTIVE'} [{sos_watcher.backend}]")
+    print("=================================================================")
+    if not talk_ok and not sos_ok:
         print("⚠️ No active Raspberry Pi GPIO backend detected here.")
         return
 
-    print("👉 Press and release your 2-wire button now (Ctrl+C to exit)...\n")
+    print("👉 Press your Talk switch or SOS switch now (Ctrl+C to exit)...\n")
     try:
         while True:
-            if watcher.consume_press():
-                print("🟢 [PRESSED]  Switch closed -> AIRA starts listening!")
-            if watcher.consume_release():
-                print("🔵 [RELEASED] Switch opened")
+            if talk_ok:
+                if talk_watcher.consume_press():
+                    print("🟢 [TALK PRESSED]   Switch closed -> AIRA starts listening!")
+                if talk_watcher.consume_release():
+                    print("🔵 [TALK RELEASED]  Switch opened")
+            if sos_ok:
+                if sos_watcher.consume_press():
+                    print("🚨 [SOS PRESSED]    Emergency SOS switch triggered!")
+                if sos_watcher.consume_release():
+                    print("🟠 [SOS RELEASED]   SOS switch opened")
             time.sleep(0.03)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
-        watcher.stop()
+        talk_watcher.stop()
+        sos_watcher.stop()
 
 
 if __name__ == "__main__":

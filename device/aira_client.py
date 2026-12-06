@@ -561,12 +561,13 @@ class AiraApiClient:
         except Exception:
             return self.active_sos
 
-    def trigger_sos(self, source: str = "voice_hardware", notes: Optional[str] = None) -> bool:
+    def trigger_sos(self, source: str = "device", notes: Optional[str] = None) -> bool:
         """
         Triggers Emergency SOS in the webapp!
         Fires real-time alert, red banner, and escalation cascade across all caregiver screens.
         """
-        res = self._make_request("/api/v1/elders/me/sos", method="POST", payload={"source": source})
+        api_source = "web" if source == "web" else "device"
+        res = self._make_request("/api/v1/elders/me/sos", method="POST", payload={"source": api_source})
         if res and isinstance(res, dict):
             with self._sync_lock:
                 self.active_sos = res
@@ -576,7 +577,7 @@ class AiraApiClient:
         if self.elder_id:
             payload = {
                 "elder_id": self.elder_id,
-                "source": source,
+                "source": api_source,
             }
             res2 = self._make_request("/api/v1/sos/trigger", method="POST", payload=payload, auth_required=False)
             if res2 and isinstance(res2, dict):

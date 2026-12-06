@@ -88,9 +88,41 @@ AIRA_VOICE=swara
 AIRA_MIC_DEVICE=USB
 AIRA_MIC_GAIN=2.5
 AIRA_BUTTON_GPIO=${AIRA_BUTTON_GPIO:-26}
+AIRA_SOS_GPIO=${AIRA_SOS_GPIO:-5}
+AIRA_SPEAKER_KEEPALIVE_SEC=${AIRA_SPEAKER_KEEPALIVE_SEC:-20}
 EOF
 chmod 600 "$ENV_FILE"
 echo "✅ Saved configuration to $ENV_FILE (permissions: 600)"
+
+# Prevent WirePlumber/PipeWire from suspending Bluetooth audio sinks on idle
+WP_CONF_DIR="${HOME}/.config/wireplumber/wireplumber.conf.d"
+WP_LUA_DIR="${HOME}/.config/wireplumber/main.lua.d"
+mkdir -p "$WP_CONF_DIR" "$WP_LUA_DIR"
+cat << 'EOF' > "${WP_CONF_DIR}/51-aira-bt-keepalive.conf"
+monitor.bluez.rules = [
+  {
+    matches = [
+      { node.name = "~bluez_output.*" }
+    ]
+    actions = {
+      update-props = {
+        session.suspend-timeout-seconds = 0
+      }
+    }
+  }
+]
+EOF
+cat << 'EOF' > "${WP_LUA_DIR}/51-aira-bt-keepalive.lua"
+table.insert(bluez_monitor.rules, {
+  matches = {
+    { { "node.name", "matches", "bluez_output.*" } },
+  },
+  apply_properties = {
+    ["session.suspend-timeout-seconds"] = 0,
+  },
+})
+EOF
+echo "✅ Configured WirePlumber Bluetooth speaker stay-awake rules"
 
 # Install optional GPIO push-button packages on Raspberry Pi OS (non-fatal)
 if command -v apt-get >/dev/null 2>&1; then
@@ -198,8 +230,8 @@ echo "✨ AIRA Auto-Boot Installation Complete!"
 echo "===================================================================="
 echo "On every Raspberry Pi power-on:"
 echo "  1. Wi-Fi connects & AIRA wakes ${AIRA_API_URL}"
-echo "  2. Mivi Play Bluetooth speaker auto-connects & speaks bilingual greeting"
-echo "  3. aira_chat.py listens via 'Hey Aira' + [Enter] + 2-wire Push Button (Pin 37 + Pin 39) + Alarms"
+echo "  2. Mivi Play Bluetooth speaker auto-connects & stays awake (anti-disconnect)"
+echo "  3. aira_chat.py listens via 'Hey Aira' + [Enter] + Talk Switch (Pin 37+39) + SOS Switch (Pin 29+30)"
 echo "  4. aira_screen.py opens 50/50 split UI + Live Boot & Voice CMD logs on your 3.5\" display"
 echo ""
 echo "Useful commands:"
