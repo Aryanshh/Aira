@@ -14,7 +14,9 @@ from app.models.audit import AuditEvent
 from app.models.dose import DoseInstance, DoseStatus
 from app.models.elder import CareLink, Elder
 from app.models.medicine import Medicine, MedicineSchedule, MedStatus, Recurrence, StockEvent
-from app.models.user import CareRole, User
+from app.models.notification import Notification, Outbox
+from app.models.sos import DeliveryStatus
+from app.models.user import CareRole, NotifCategory, User
 from app.routers.deps import CurrentActor
 from app.schemas.medicine import (
     DoseInstanceResponse,
@@ -22,6 +24,7 @@ from app.schemas.medicine import (
     MedicineResponse,
     MedicineUpdateRequest,
     RefillRequest,
+    RestockOrderResponse,
     ScheduleSchema,
     StockAdjustRequest,
     StockEventResponse,
@@ -154,9 +157,18 @@ class MedicineService:
 
         return medicine, warning
 
-    async def list_medicines(self, elder_id: uuid.UUID, user: User) -> List[MedicineResponse]:
+    async def list_medicines(self, elder_id: uuid.UUID, actor: User | CurrentActor) -> List[MedicineResponse]:
         """List medicines for an elder with active schedule and days remaining (STK-3)."""
-        await self._require_care_access(elder_id, user)
+        if isinstance(actor, CurrentActor):
+            if actor.is_elder:
+                if actor.elder_id != elder_id:
+                    raise ForbiddenError(detail="Elders can only access their own medicines.")
+            elif actor.user is not None:
+                await self._require_care_access(elder_id, actor.user)
+            else:
+                raise ForbiddenError(detail="Access denied.")
+        else:
+            await self._require_care_access(elder_id, actor)
 
         stmt = (
             select(Medicine)
@@ -976,3 +988,92 @@ class MedicineService:
             )
             for ev in events
         ]
+
+    async def request_restock_order(
+        self,
+        elder_id: uuid.UUID,
+        actor: CurrentActor,
+        pharmacy_name: str = "Vasundhra Medicos",
+        medicines_override: Optional[List[str]] = None,
+        source: str = "device",
+    ) -> RestockOrderResponse:
+        """Records a refill order alert for the care team & pharmacy (e.g. Vasundhra Medicos)."""
+        if actor.is_elder:
+            if actor.elder_id != elder_id:
+                raise ForbiddenError(detail="Elders can only request restocks for themselves.")
+        elif actor.user is not None:
+            await self._require_care_access(elder_id, actor.user)
+        else:
+            raise ForbiddenError(detail="Access denied.")
+
+        elder = (await self.db.execute(select(Elder).where(Elder.id == elder_id))).scalar_one_or_none()
+        if not elder or elder.archived_at is not None:
+            raise NotFoundError(detail="Elder not found.")
+
+        med_names: List[str] = [m.strip() for m in (medicines_override or []) if m and m.strip()]
+        if not med_names:
+            all_meds = await self.list_medicines(elder_id, actor)
+            for m in all_meds:
+                if m.status != MedStatus.ACTIVE:
+                    continue
+                low_by_days = m.days_remaining is not None and m.days_remaining <= m.refill_threshold_days
+                low_by_qty = not m.as_needed and m.stock_quantity <= Decimal("0")
+                if low_by_days or low_by_qty:
+                    label = f"{m.name} {m.strength}".strip() if m.strength else m.name
+                    med_names.append(label)
+
+        if not med_names:
+            return RestockOrderResponse(
+                ordered=False,
+                pharmacy_name=pharmacy_name,
+                medicines=[],
+                notified_users=0,
+                message="All active medicines currently have sufficient stock.",
+            )
+
+        meds_text = ", ".join(med_names)
+        elder_display = elder.preferred_name or elder.full_name
+
+        # Notify care team via in-app Notification + Audit log
+        link_stmt = select(CareLink.user_id).where(CareLink.elder_id == elder_id)
+        care_user_ids = [row[0] for row in (await self.db.execute(link_stmt)).all()]
+        params = {"elder": elder_display, "pharmacy": pharmacy_name, "medicines": meds_text}
+        for uid in care_user_ids:
+            self.db.add(
+                Notification(
+                    user_id=uid,
+                    elder_id=elder_id,
+                    category=NotifCategory.REFILL,
+                    template_key="refill.pharmacy_order",
+                    params=params,
+                )
+            )
+            self.db.add(
+                Outbox(
+                    channel="in_app",
+                    recipient=str(uid),
+                    template_key="refill.pharmacy_order",
+                    params=params,
+                    status=DeliveryStatus.SENT,
+                )
+            )
+
+        self.db.add(
+            AuditEvent(
+                elder_id=elder_id,
+                actor_type="elder" if actor.is_elder else "user",
+                actor_id=elder_id if actor.is_elder else (actor.user.id if actor.user else None),
+                action="stock.pharmacy_order_requested",
+                entity="medicine",
+                meta={"pharmacy": pharmacy_name, "medicines": med_names, "source": source},
+            )
+        )
+        await self.db.flush()
+
+        return RestockOrderResponse(
+            ordered=True,
+            pharmacy_name=pharmacy_name,
+            medicines=med_names,
+            notified_users=len(care_user_ids),
+            message=f"Restock order for {meds_text} prepared for {pharmacy_name}.",
+        )

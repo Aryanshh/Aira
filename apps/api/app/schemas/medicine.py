@@ -143,3 +143,17 @@ class StockEventResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class RestockOrderRequest(BaseModel):
+    pharmacy_name: str = Field(default="Vasundhra Medicos", min_length=1, max_length=120)
+    medicines: Optional[List[str]] = None
+    source: str = Field(default="device", max_length=32)
+
+
+class RestockOrderResponse(BaseModel):
+    ordered: bool
+    pharmacy_name: str
+    medicines: List[str]
+    notified_users: int
+    message: str

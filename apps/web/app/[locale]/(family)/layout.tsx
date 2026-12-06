@@ -8,8 +8,10 @@ import { Activity, AlertTriangle, Calendar, Heart, LogOut, Pill, Settings, Users
 
 import { ElderProvider } from "@/components/elder-context";
 import { ElderSwitcher } from "@/components/elder-switcher";
+import { DeviceLiveBadge } from "@/components/device-live-badge";
 import { LanguageToggle } from "@/components/language-toggle";
 import { NotificationInbox } from "@/components/notification-inbox";
+import { RestockAlertBanner } from "@/components/restock-alert-banner";
 import { SosLiveBanner } from "@/components/sos-live-banner";
 import { MedicineAlarmBanner } from "@/components/medicine-alarm-banner";
 import { AiraLogo } from "@/components/aira-logo";
@@ -68,6 +70,7 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
 
             {/* Right: Actions & Nav */}
             <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+              <DeviceLiveBadge />
               <NotificationInbox />
               <LanguageToggle />
               <button
@@ -110,6 +113,9 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
 
         {/* Medicine Alarm Banner */}
         <MedicineAlarmBanner />
+
+        {/* Low Stock / Restock Medicine Alert Banner */}
+        <RestockAlertBanner />
 
         {/* Main Content Area: with safe area bottom clearance */}
         <main className="flex-1 max-w-6xl w-full mx-auto p-3.5 sm:p-6 md:p-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] sm:pb-8">

@@ -280,6 +280,7 @@ class AiraApiClient:
         self.elder_id: Optional[str] = None
         self.profile: Dict[str, Any] = {}
         self.doses_cache: List[Dict[str, Any]] = []
+        self.medicines_cache: List[Dict[str, Any]] = []
         self.contacts_cache: List[Dict[str, Any]] = []
         self.doctor_contact: Optional[Dict[str, Any]] = None
         self.active_sos: Optional[Dict[str, Any]] = None
@@ -302,6 +303,7 @@ class AiraApiClient:
                     self.profile = data.get("profile", {})
                     self.elder_id = self.profile.get("id")
                     self.doses_cache = data.get("doses", [])
+                    self.medicines_cache = data.get("medicines", [])
                     self.contacts_cache = data.get("contacts", [])
                     self._update_doctor_from_contacts()
             except Exception:
@@ -315,6 +317,7 @@ class AiraApiClient:
                     {
                         "profile": self.profile,
                         "doses": self.doses_cache,
+                        "medicines": self.medicines_cache,
                         "contacts": self.contacts_cache,
                         "updated_at": datetime.datetime.now().isoformat(),
                     },
@@ -587,17 +590,86 @@ class AiraApiClient:
         return False
 
     def sync_all(self) -> bool:
-        """Performs full thread-safe sync of profile, doses, contacts, and active SOS."""
+        """Performs full thread-safe sync of profile, doses, medicines, contacts, SOS, and heartbeat."""
         with self._sync_lock:
             if not self.token:
                 if not self.login():
                     return False
             self.fetch_profile()
             self.fetch_doses()
+            self.fetch_medicines()
             self.fetch_contacts()
             self.fetch_active_sos()
+            self.send_heartbeat()
             self.last_sync_at = time.time()
             return True
+
+    def fetch_medicines(self) -> List[Dict[str, Any]]:
+        """Fetches active medicines and stock remaining for low-stock restock alerts."""
+        res = self._make_request("/api/v1/elders/me/medicines")
+        if res is not None and isinstance(res, list):
+            self.medicines_cache = res
+            self._save_cache()
+            return self.medicines_cache
+        return self.medicines_cache
+
+    def send_heartbeat(self) -> bool:
+        """Publishes live hardware presence heartbeat so the web app shows AIRA Pi Live."""
+        res = self._make_request(
+            "/api/v1/elders/me/heartbeat",
+            method="POST",
+            payload={"device_label": self.device_label, "source": "raspberry_pi"},
+        )
+        return bool(res and isinstance(res, dict) and res.get("is_live"))
+
+    def request_pharmacy_restock(
+        self, pharmacy_name: str = "Vasundhra Medicos", medicines: Optional[List[str]] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Queues a pharmacy restock order message (shown live on caregiver & elder web app)."""
+        payload: Dict[str, Any] = {"pharmacy_name": pharmacy_name, "source": "device"}
+        if medicines:
+            payload["medicines"] = medicines
+        res = self._make_request("/api/v1/elders/me/medicines/restock-order", method="POST", payload=payload)
+        return res if isinstance(res, dict) else None
+
+    def get_low_stock_medicines(self) -> List[Dict[str, Any]]:
+        """Returns active medicines that need restocking based on threshold days or zero stock."""
+        low: List[Dict[str, Any]] = []
+        for m in self.medicines_cache:
+            if m.get("status") != "active":
+                continue
+            as_needed = bool(m.get("as_needed"))
+            days_rem = m.get("days_remaining")
+            thresh = m.get("refill_threshold_days")
+            try:
+                thresh_num = int(thresh) if thresh is not None else 5
+            except (TypeError, ValueError):
+                thresh_num = 5
+            try:
+                qty = float(m.get("stock_quantity") or 0)
+            except (TypeError, ValueError):
+                qty = 0.0
+
+            low_days = (days_rem is not None) and (int(days_rem) <= thresh_num)
+            low_qty = (not as_needed) and (qty <= 0.0)
+            if low_days or low_qty:
+                low.append(m)
+        return low
+
+    def get_today_dose_breakdown(self) -> Dict[str, List[Dict[str, Any]]]:
+        """Groups today's scheduled doses into taken, left (scheduled), and other (missed/skipped)."""
+        taken: List[Dict[str, Any]] = []
+        left: List[Dict[str, Any]] = []
+        other: List[Dict[str, Any]] = []
+        for d in self.doses_cache:
+            st = (d.get("status") or "scheduled").lower()
+            if st == "taken":
+                taken.append(d)
+            elif st == "scheduled":
+                left.append(d)
+            else:
+                other.append(d)
+        return {"taken": taken, "left": left, "other": other}
 
     def start_live_stream(self, on_event: Optional[Callable[[Dict[str, Any]], None]] = None) -> None:
         """

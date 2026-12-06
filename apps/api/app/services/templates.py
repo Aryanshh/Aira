@@ -26,6 +26,10 @@ MESSAGE_TEMPLATES: Dict[str, Dict[str, str]] = {
         "en": "{medicine} for {elder} has run out.",
         "hi": "{elder} की {medicine} खत्म हो गई है।",
     },
+    "refill.pharmacy_order": {
+        "en": "Restock order message for {elder} queued for {pharmacy}: {medicines}.",
+        "hi": "{elder} के लिए {pharmacy} को दवाई रीस्टॉक ऑर्डर मैसेज भेजा गया: {medicines}।",
+    },
     "elder.reminder": {
         "en": "Time for your medicine: {medicine}.",
         "hi": "आपकी दवा का समय हो गया है: {medicine}।",

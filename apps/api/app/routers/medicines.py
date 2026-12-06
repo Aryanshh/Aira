@@ -18,12 +18,73 @@ from app.schemas.medicine import (
     MedicineUpdateRequest,
     PauseMedicineRequest,
     RefillRequest,
+    RestockOrderRequest,
+    RestockOrderResponse,
     StockAdjustRequest,
     StockEventResponse,
 )
 from app.services.medicine_service import MedicineService
 
 router = APIRouter(prefix="/api/v1", tags=["Medicines & Doses"])
+
+
+@router.get("/elders/me/medicines", response_model=List[MedicineResponse])
+async def list_current_elder_medicines(
+    actor: CurrentActor = Depends(get_current_actor),
+    db: AsyncSession = Depends(get_db),
+) -> List[MedicineResponse]:
+    """List medicines and stock levels for the signed-in elder or hardware node."""
+    if not actor.is_elder or not actor.elder_id:
+        raise ForbiddenError(detail="Only authenticated elders can access this endpoint.")
+    service = MedicineService(db)
+    return await service.list_medicines(actor.elder_id, actor)
+
+
+@router.post("/elders/me/medicines/restock-order", response_model=RestockOrderResponse)
+async def request_current_elder_restock_order(
+    payload: Optional[RestockOrderRequest] = None,
+    actor: CurrentActor = Depends(get_current_actor),
+    db: AsyncSession = Depends(get_db),
+) -> RestockOrderResponse:
+    """Queue a pharmacy restock order message (e.g. Vasundhra Medicos) from elder/hardware."""
+    if not actor.is_elder or not actor.elder_id:
+        raise ForbiddenError(detail="Only authenticated elders can access this endpoint.")
+    req = payload or RestockOrderRequest()
+    service = MedicineService(db)
+    res = await service.request_restock_order(
+        elder_id=actor.elder_id,
+        actor=actor,
+        pharmacy_name=req.pharmacy_name,
+        medicines_override=req.medicines,
+        source=req.source,
+    )
+    await db.commit()
+    publish_sync_event("medicine_updated", actor.elder_id)
+    publish_sync_event("notification_updated", actor.elder_id)
+    return res
+
+
+@router.post("/elders/{elder_id}/medicines/restock-order", response_model=RestockOrderResponse)
+async def request_elder_restock_order(
+    elder_id: uuid.UUID,
+    payload: Optional[RestockOrderRequest] = None,
+    actor: CurrentActor = Depends(get_current_actor),
+    db: AsyncSession = Depends(get_db),
+) -> RestockOrderResponse:
+    """Queue a pharmacy restock order message from the care portal."""
+    req = payload or RestockOrderRequest(source="web")
+    service = MedicineService(db)
+    res = await service.request_restock_order(
+        elder_id=elder_id,
+        actor=actor,
+        pharmacy_name=req.pharmacy_name,
+        medicines_override=req.medicines,
+        source=req.source,
+    )
+    await db.commit()
+    publish_sync_event("medicine_updated", elder_id)
+    publish_sync_event("notification_updated", elder_id)
+    return res
 
 
 @router.get("/elders/{elder_id}/medicines", response_model=List[MedicineResponse])

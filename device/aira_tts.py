@@ -93,25 +93,88 @@ def _disable_pulse_idle_suspend() -> None:
         pass
 
 
-def find_bluetooth_sink() -> str | None:
-    """Finds active Bluetooth sink (Mivi Play / Stone 620 / bluez_output)."""
+DEFAULT_SPEAKER_KEYWORDS = tuple(
+    k.strip().lower()
+    for k in os.environ.get("AIRA_SPEAKER_NAME", "mivi play,mivi").split(",")
+    if k.strip()
+) or ("mivi play", "mivi")
+
+
+def _mac_to_sink_token(mac: str) -> str:
+    return mac.strip().lower().replace(":", "_")
+
+
+def _list_paired_bluetooth_devices() -> list[tuple[str, str]]:
+    """Returns [(mac, name), ...] from bluetoothctl devices."""
+    if not shutil.which("bluetoothctl"):
+        return []
+    try:
+        res = subprocess.run(["bluetoothctl", "devices"], capture_output=True, text=True, check=True, timeout=5)
+        devices: list[tuple[str, str]] = []
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[0] == "Device":
+                devices.append((parts[1], " ".join(parts[2:])))
+        return devices
+    except Exception:
+        return []
+
+
+def find_bluetooth_sink(preferred_keywords: tuple[str, ...] | None = None) -> str | None:
+    """Finds active Bluetooth sink strictly matching preferred speaker (defaults to Mivi, ignoring Stone)."""
     if not shutil.which("pactl"):
         return None
+
+    keywords = tuple(k.lower() for k in (preferred_keywords or DEFAULT_SPEAKER_KEYWORDS))
+    devices = _list_paired_bluetooth_devices()
+    preferred_tokens = [
+        _mac_to_sink_token(mac)
+        for mac, name in devices
+        if any(kw in name.lower() for kw in keywords)
+    ]
+    blocked_tokens = [
+        _mac_to_sink_token(mac)
+        for mac, name in devices
+        if "stone" in name.lower() and not any(kw in name.lower() for kw in keywords)
+    ]
+
     try:
-        proc = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, check=True)
+        proc = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, check=True, timeout=4)
+        bluez_sinks: list[str] = []
         for line in proc.stdout.splitlines():
             parts = line.split()
             if len(parts) >= 2 and "bluez_output" in parts[1].lower():
-                return parts[1]
+                bluez_sinks.append(parts[1])
+
+        if not bluez_sinks:
+            return None
+
+        # 1. Exact MAC match for Mivi / preferred speaker
+        for sink_name in bluez_sinks:
+            low = sink_name.lower()
+            if any(tok in low for tok in preferred_tokens):
+                return sink_name
+
+        # 2. If Mivi is paired, do NOT accidentally return Stone or another speaker
+        if preferred_tokens:
+            return None
+
+        # 3. Fallback when bluetoothctl didn't list paired Mivi: skip known Stone MACs
+        for sink_name in bluez_sinks:
+            low = sink_name.lower()
+            if not any(tok in low for tok in blocked_tokens):
+                return sink_name
     except Exception:
         pass
     return None
 
 
-def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mivi", "stone 620", "stone")) -> str | None:
-    """Auto-connects to Mivi Play (or paired speaker) via bluetoothctl if disconnected, and keeps default sink active."""
+def auto_connect_speaker(preferred_keywords: tuple[str, ...] | None = None) -> str | None:
+    """Auto-connects to Mivi Play via bluetoothctl (disconnecting Stone if needed) and sets default sink."""
     _disable_pulse_idle_suspend()
-    sink = find_bluetooth_sink()
+    keywords = tuple(k.lower() for k in (preferred_keywords or DEFAULT_SPEAKER_KEYWORDS))
+
+    sink = find_bluetooth_sink(keywords)
     if sink:
         if shutil.which("pactl"):
             subprocess.run(["pactl", "set-default-sink", sink], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -121,21 +184,29 @@ def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mi
         return None
 
     try:
-        res = subprocess.run(["bluetoothctl", "devices"], capture_output=True, text=True, check=True)
+        devices = _list_paired_bluetooth_devices()
         mac = None
         speaker_name = "Mivi Play"
 
-        # Search for Mivi Play first, then Stone, then any bluetooth audio device
-        for keyword in preferred_keywords:
-            for line in res.stdout.splitlines():
-                if keyword in line.lower():
-                    parts = line.split()
-                    if len(parts) >= 3 and parts[0] == "Device":
-                        mac = parts[1]
-                        speaker_name = " ".join(parts[2:])
-                        break
+        # Strictly look for preferred speaker (Mivi Play / Mivi)
+        for keyword in keywords:
+            for dev_mac, dev_name in devices:
+                if keyword in dev_name.lower():
+                    mac = dev_mac
+                    speaker_name = dev_name
+                    break
             if mac:
                 break
+
+        # Disconnect conflicting Stone speaker if currently stealing Bluetooth audio
+        for dev_mac, dev_name in devices:
+            if "stone" in dev_name.lower() and dev_mac != mac:
+                subprocess.run(
+                    ["bluetoothctl", "disconnect", dev_mac],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
 
         if mac:
             if mac not in _trusted_bt_macs:
@@ -144,7 +215,7 @@ def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mi
             print(f"📡 Connecting to {speaker_name} ({mac})...")
             subprocess.run(["bluetoothctl", "connect", mac], capture_output=True, text=True, timeout=12)
             time.sleep(2)
-            sink = find_bluetooth_sink()
+            sink = find_bluetooth_sink(keywords)
             if sink:
                 subprocess.run(["pactl", "set-default-sink", sink], check=False)
                 subprocess.run(["pactl", "set-sink-volume", sink, "85%"], check=False)
@@ -153,7 +224,7 @@ def auto_connect_speaker(preferred_keywords: tuple[str, ...] = ("mivi play", "mi
     except Exception as e:
         print(f"Notice: Bluetooth speaker connect check: {e}", file=sys.stderr)
 
-    return find_bluetooth_sink()
+    return find_bluetooth_sink(keywords)
 
 
 def _ensure_keepalive_wav(path: str = DEFAULT_KEEPALIVE_WAV) -> str:

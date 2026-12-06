@@ -120,3 +120,16 @@ class ElderLoginRequest(BaseModel):
 class ElderQrLoginRequest(BaseModel):
     token: str = Field(min_length=16)
     device_label: Optional[str] = None
+
+
+class DeviceHeartbeatRequest(BaseModel):
+    device_label: Optional[str] = Field(default="AIRA Raspberry Pi Hardware", max_length=255)
+    source: str = Field(default="raspberry_pi", max_length=64)
+
+
+class DeviceStatusResponse(BaseModel):
+    elder_id: uuid.UUID
+    is_live: bool
+    last_seen_at: Optional[datetime] = None
+    seconds_ago: Optional[int] = None
+    device_label: Optional[str] = None

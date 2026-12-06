@@ -58,6 +58,18 @@ interface DoseItem {
   taken_at_timestamp?: number;
 }
 
+interface ElderMedicineStock {
+  id: string;
+  name: string;
+  strength?: string | null;
+  status: string;
+  as_needed: boolean;
+  stock_quantity: number;
+  dose_unit: string;
+  refill_threshold_days: number;
+  days_remaining?: number | null;
+}
+
 interface ContactItem {
   id: string;
   full_name: string;
@@ -116,6 +128,9 @@ export default function ElderSimpleViewPage() {
   const [activeTab, setActiveTab] = React.useState<"medicines" | "contacts">("medicines");
   const [profile, setProfile] = React.useState<ElderProfile | null>(null);
   const [doses, setDoses] = React.useState<DoseItem[]>([]);
+  const [lowStockMeds, setLowStockMeds] = React.useState<ElderMedicineStock[]>([]);
+  const [restockSending, setRestockSending] = React.useState(false);
+  const [restockNotice, setRestockNotice] = React.useState<string | null>(null);
   const [contacts, setContacts] = React.useState<ContactItem[]>([]);
   const [textSize, setTextSize] = React.useState<number>(1); // Default large
   const [loading, setLoading] = React.useState(true);
@@ -291,6 +306,22 @@ export default function ElderSimpleViewPage() {
           }
           return isActiveNow;
         });
+      }
+
+      // 5. Low-stock medicines (for restock alert banner)
+      const medsRes = await fetch("/api/v1/elders/me/medicines");
+      if (medsRes.ok) {
+        const medsData: ElderMedicineStock[] = await medsRes.json();
+        const low = medsData.filter((m) => {
+          if (m.status !== "active") return false;
+          const lowDays =
+            m.days_remaining !== null &&
+            m.days_remaining !== undefined &&
+            m.days_remaining <= m.refill_threshold_days;
+          const lowQty = !m.as_needed && Number(m.stock_quantity) <= 0;
+          return lowDays || lowQty;
+        });
+        setStateIfChanged(setLowStockMeds, low);
       }
     } catch {
       // Load offline fallback cache
@@ -804,6 +835,87 @@ export default function ElderSimpleViewPage() {
             </div>
           )}
         </div>
+
+        {/* Low-stock medicine restock alert banner */}
+        {lowStockMeds.length > 0 && (
+          <div className="bg-amber-50 rounded-3xl p-4 sm:p-5 border-2 border-amber-300 shadow-sm space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-2xl bg-amber-500/20 text-amber-800 shrink-0">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className={`font-black text-amber-950 ${fontScale.body}`}>
+                  {locale === "hi" ? "दवाई खत्म होने वाली है (Restock Alert)" : "Medicine Restock Needed"}
+                </h3>
+                <p className="text-sm sm:text-base font-semibold text-amber-900 mt-0.5">
+                  {lowStockMeds
+                    .map((m) =>
+                      locale === "hi"
+                        ? `${m.name}${m.strength ? ` ${m.strength}` : ""} (${m.days_remaining ?? 0} दिन बाकी)`
+                        : `${m.name}${m.strength ? ` ${m.strength}` : ""} (${m.days_remaining ?? 0}d left)`
+                    )
+                    .join(" • ")}
+                </p>
+                {restockNotice && (
+                  <p className="text-sm font-bold text-emerald-700 mt-1.5 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{restockNotice}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={restockSending}
+                onClick={async () => {
+                  setRestockSending(true);
+                  try {
+                    const labels = lowStockMeds.map((m) => (m.strength ? `${m.name} ${m.strength}` : m.name));
+                    const r = await fetch("/api/v1/elders/me/medicines/restock-order", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ pharmacy_name: "Vasundhra Medicos", medicines: labels, source: "web" }),
+                    });
+                    if (r.ok) {
+                      setRestockNotice(
+                        locale === "hi"
+                          ? "वसुंधरा मेडिकोस को ऑर्डर संदेश तैयार कर दिया गया है।"
+                          : "Order alert sent for Vasundhra Medicos."
+                      );
+                      emitLocalSync("medicine_updated");
+                    }
+                  } finally {
+                    setRestockSending(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-700 text-white font-bold text-sm hover:bg-amber-800 disabled:opacity-60 shadow-sm active:scale-95 transition-all"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>
+                  {restockSending
+                    ? locale === "hi"
+                      ? "भेजा जा रहा है..."
+                      : "Sending..."
+                    : locale === "hi"
+                    ? "वसुंधरा मेडिकोस को ऑर्डर भेजें"
+                    : "Message Vasundhra Medicos"}
+                </span>
+              </button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `Hello Vasundhra Medicos, please prepare a medicine restock order for ${profile?.preferred_name || profile?.full_name || "Elder"}: ${lowStockMeds.map((m) => (m.strength ? `${m.name} ${m.strength}` : m.name)).join(", ")}.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#25D366] text-white font-bold text-sm hover:bg-[#128C7E] shadow-sm active:scale-95 transition-all"
+              >
+                <span>WhatsApp Vasundhra Medicos</span>
+              </a>
+            </div>
+          </div>
+        )}
 
         {/* Section Tabs: Today's Medicines vs Family & Contacts */}
         <div className="grid grid-cols-2 p-1.5 bg-stone-200/80 rounded-2xl gap-1">

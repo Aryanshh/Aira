@@ -506,21 +506,94 @@ def get_date_string_hindi() -> str:
 
 def get_proactive_greeting(client: Optional[AiraApiClient] = None) -> str:
     """
-    Generates bilingual (English + Hindi) bootup announcement + proactive medicine check.
+    Generates bilingual (English + Hindi) bootup announcement.
     """
-    due_doses = client.get_due_or_upcoming_doses(window_minutes=60) if client else []
-    med_hint = ""
-    if due_doses:
-        first_med = due_doses[0].get("medicine_name", "दवा")
-        med_hint = f" आपकी {first_med} का समय भी पास है, क्या आपने समय पर ले ली?"
-
     return (
         "Hey, this is Aira, your personal medical assistant. "
         "नमस्ते, मैं आइरा हूँ, आपकी पर्सनल मेडिकल असिस्टेंट। "
         "Reach out to me for anything and everything. "
         "किसी भी चीज़ और हर बात के लिए मुझे कभी भी बुलाइए।"
-        f"{med_hint}"
     )
+
+
+def _format_dose_brief(dose: Dict[str, Any]) -> str:
+    name = (dose.get("medicine_name") or "medicine").strip()
+    t_raw = (dose.get("scheduled_time") or "")[:5]
+    return f"{name} at {t_raw}" if t_raw else name
+
+
+def get_startup_medicine_briefing(client: Optional[AiraApiClient]) -> Tuple[str, List[str]]:
+    """
+    Builds post-greeting spoken briefing covering:
+      1. Today's scheduled medicines & status (taken, left, missed/skipped)
+      2. Low-stock restock alerts + offer to message Vasundhra Medicos
+    Returns (spoken_text, low_stock_medicine_names).
+    """
+    if not client:
+        return ("", [])
+
+    parts: List[str] = []
+    breakdown = client.get_today_dose_breakdown()
+    taken = breakdown["taken"]
+    left = breakdown["left"]
+    other = breakdown["other"]
+    total = len(taken) + len(left) + len(other)
+
+    if total == 0:
+        parts.append(
+            "Today's medicine schedule: you have no medicines scheduled today. "
+            "आज कोई दवाई निर्धारित नहीं है।"
+        )
+    else:
+        status_segments = []
+        if taken:
+            taken_names = ", ".join(_format_dose_brief(d) for d in taken[:3])
+            status_segments.append(f"{len(taken)} taken: {taken_names}")
+        else:
+            status_segments.append("0 taken")
+
+        if left:
+            left_names = ", ".join(_format_dose_brief(d) for d in left[:3])
+            status_segments.append(f"{len(left)} left: {left_names}")
+        else:
+            status_segments.append("0 left")
+
+        if other:
+            other_names = ", ".join(
+                f"{_format_dose_brief(d)} ({d.get('status', 'other')})" for d in other[:2]
+            )
+            status_segments.append(f"{len(other)} missed or skipped: {other_names}")
+
+        parts.append(
+            f"Today's medicine schedule, {total} total: "
+            + "; ".join(status_segments)
+            + f". आज कुल {total} दवाइयों में से {len(taken)} ले ली गई हैं, और {len(left)} बाकी हैं।"
+        )
+
+    low_meds = client.get_low_stock_medicines()
+    low_names: List[str] = []
+    if low_meds:
+        stock_phrases: List[str] = []
+        for m in low_meds[:4]:
+            m_name = (m.get("name") or "Medicine").strip()
+            strength = (m.get("strength") or "").strip()
+            label = f"{m_name} {strength}".strip()
+            low_names.append(label)
+            days_rem = m.get("days_remaining")
+            if days_rem is not None:
+                stock_phrases.append(f"{label} ({int(days_rem)} days left)")
+            else:
+                stock_phrases.append(f"{label} (low stock)")
+
+        parts.append(
+            "Restock alert! Running low on: "
+            + ", ".join(stock_phrases)
+            + ". दवाई रीस्टॉक अलर्ट: स्टॉक कम है। "
+            "If you say, I'll message Vasundhra Medicos ordering the medicine. "
+            "अगर आप कहें, तो मैं वसुंधरा मेडिकोस को दवाई ऑर्डर करने का मैसेज भेज दूँ?"
+        )
+
+    return (" ".join(parts), low_names)
 
 
 def handle_local_intent(query: str, client: Optional[AiraApiClient] = None) -> str:
@@ -896,6 +969,7 @@ class AiraChatBot:
         self.api_client = api_client
         self.max_history_turns = max_history_turns
         self._preferred_model: Optional[str] = None
+        self.pending_restock_medicines: List[str] = []
         self._http_lock = threading.Lock()
         self._https_conn: Optional[http.client.HTTPSConnection] = None
         # History is strictly alternating: [{"role": "user", ...}, {"role": "model", ...}]
@@ -1064,6 +1138,41 @@ class AiraChatBot:
             lang_reply = f"जी {elder_name}, मैंने ऐप में आपकी पसंदीदा भाषा हिंदी सेट कर दी है।"
             self._append_history_turn(q_clean, lang_reply)
             return lang_reply
+
+        # Check for Vasundhra Medicos restock order confirmation or request
+        explicit_order = any(
+            w in q_low
+            for w in (
+                "vasundhra",
+                "medicos",
+                "order medicine",
+                "order the medicine",
+                "restock",
+                "refill",
+                "दवाई ऑर्डर",
+                "दवा ऑर्डर",
+                "वसुंधरा",
+                "मैसेज भेज",
+            )
+        )
+        confirm_pending = bool(self.pending_restock_medicines) and any(
+            w in q_low
+            for w in ("yes", "yeah", "sure", "ok", "okay", "do it", "send", "haan", "han", "हाँ", "हां", "जी", "भेज दो", "कर दो")
+        )
+        if explicit_order or confirm_pending:
+            meds_to_order = list(self.pending_restock_medicines)
+            self.pending_restock_medicines = []
+            if self.api_client:
+                res = self.api_client.request_pharmacy_restock("Vasundhra Medicos", meds_to_order or None)
+                if res and res.get("medicines"):
+                    meds_to_order = list(res.get("medicines") or [])
+            meds_str = ", ".join(meds_to_order) if meds_to_order else "your low-stock medicines"
+            order_reply = (
+                f"Done {elder_name}! I have queued the restock order message to Vasundhra Medicos for {meds_str} "
+                f"and updated the alert on the app. वसुंधरा मेडिकोस को ऑर्डर मैसेज भेज दिया गया है।"
+            )
+            self._append_history_turn(q_clean, order_reply)
+            return order_reply
 
         # Reset history command
         if any(w in q_low for w in ("नया विषय", "reset chat", "clear memory", "forget all", "start over")):
@@ -1287,6 +1396,8 @@ class MedicineAlarmDaemon:
                 else:
                     self.api_client.fetch_doses()
                     self.api_client.fetch_active_sos()
+                    if loop_count % 3 == 0:
+                        self.api_client.send_heartbeat()
 
                 now = datetime.datetime.now()
                 now_ts = now.timestamp()
@@ -1813,6 +1924,42 @@ def run_chat_loop(
     print(f"🗣️  AIRA: \"{greeting}\"\n")
     set_live_status("Speaking bilingual bootup greeting...")
     speak_aira(greeting, voice=voice, sink=sink)
+
+    # Step 2b: Speak today's scheduled medicine status + restock alert (and offer Vasundhra Medicos message)
+    briefing_text, low_med_names = get_startup_medicine_briefing(client)
+    if briefing_text:
+        if low_med_names:
+            print(f"⚠️  [RESTOCK ALERT]: Low stock for {', '.join(low_med_names)}")
+            bot.pending_restock_medicines = low_med_names
+        print(f"💊 AIRA Briefing: \"{briefing_text}\"\n")
+        set_live_status("Speaking today's medicines & restock status...")
+        speak_aira(briefing_text, voice=voice, sink=sink)
+
+        # Quick listen window if low-stock restock was offered for Vasundhra Medicos
+        if low_med_names:
+            print("👂 Listening briefly if you want to message Vasundhra Medicos...")
+            set_live_status("Say 'Yes' to message Vasundhra Medicos...")
+            tmp_order_wav = (
+                "/tmp/aira_restock_confirm.wav"
+                if sys.platform != "win32"
+                else os.path.join(os.environ.get("TEMP", "."), "aira_restock_confirm.wav")
+            )
+            with _mic_lock:
+                got_confirm = record_speech_push_to_talk(
+                    input_dev,
+                    out_wav=tmp_order_wav,
+                    max_duration=6.0,
+                    silence_timeout=1.3,
+                    mic_gain=mic_gain,
+                    button_watcher=button_watcher,
+                )
+            if got_confirm:
+                c_tx, c_reply = bot.reply_audio(tmp_order_wav)
+                if c_tx and c_tx != "(Unclear audio)" and c_reply:
+                    print(f"👤 You : \"{c_tx}\"")
+                    print(f"🌸 AIRA: \"{c_reply}\"\n")
+                    speak_aira(c_reply, voice=voice, sink=sink)
+
     set_live_status("Ready: Say 'Hey Aira' / [Enter] / Push Button")
 
     # Pre-cache wake acknowledgment in background so button/Enter triggers listen in <50ms

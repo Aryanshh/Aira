@@ -9,6 +9,8 @@ export type SyncEventType =
   | "contact_updated"
   | "sos_updated"
   | "team_updated"
+  | "device_status"
+  | "notification_updated"
   | "all";
 
 export interface LiveSyncEvent {

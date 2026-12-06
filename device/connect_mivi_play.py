@@ -44,17 +44,31 @@ def main() -> None:
     except Exception as e:
         print(f"  ⚠️ Could not inspect audio input: {e}")
 
-    # 2. Connect Mivi Play Bluetooth Speaker
-    print("\n[2/3] Connecting to Mivi Play Bluetooth Speaker...")
+    # 2. Connect Mivi Play Bluetooth Speaker (disconnect Stone if previously auto-connected)
+    print("\n[2/3] Connecting exclusively to Mivi Play Bluetooth Speaker...")
+    if shutil.which("bluetoothctl"):
+        try:
+            devs = subprocess.run(["bluetoothctl", "devices"], capture_output=True, text=True, timeout=5)
+            for line in devs.stdout.splitlines():
+                if "stone" in line.lower() and "mivi" not in line.lower():
+                    parts = line.split()
+                    if len(parts) >= 3 and parts[0] == "Device":
+                        stone_mac = parts[1]
+                        print(f"  🔌 Disconnecting & untrusting Stone speaker ({stone_mac})...")
+                        subprocess.run(["bluetoothctl", "disconnect", stone_mac], capture_output=True, timeout=5)
+                        subprocess.run(["bluetoothctl", "untrust", stone_mac], capture_output=True, timeout=5)
+        except Exception:
+            pass
+
     sink = None
     if auto_connect_speaker:
-        sink = auto_connect_speaker(preferred_keywords=("mivi play", "mivi", "stone 620", "stone"))
+        sink = auto_connect_speaker(preferred_keywords=("mivi play", "mivi"))
     else:
         # Fallback direct bluetoothctl check
         res = subprocess.run(["bluetoothctl", "devices"], capture_output=True, text=True)
         mac = None
         speaker_name = "Mivi Play"
-        for keyword in ("mivi play", "mivi", "stone 620", "stone"):
+        for keyword in ("mivi play", "mivi"):
             for line in res.stdout.splitlines():
                 if keyword in line.lower():
                     parts = line.split()
@@ -67,19 +81,14 @@ def main() -> None:
 
         if mac:
             print(f"  Connecting to {speaker_name} ({mac})...")
+            subprocess.run(["bluetoothctl", "trust", mac], capture_output=True, text=True, timeout=5)
             subprocess.run(["bluetoothctl", "connect", mac], capture_output=True, text=True, timeout=12)
             time.sleep(2)
 
     # 3. Verify PipeWire sink & set as default
     print("\n[3/3] Setting Mivi Play as Default Audio Output...")
     try:
-        p = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True)
-        target_sink = None
-        for line in p.stdout.splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and "bluez_output" in parts[1].lower():
-                target_sink = parts[1]
-                break
+        target_sink = find_bluetooth_sink(("mivi play", "mivi")) if find_bluetooth_sink else None
 
         if target_sink:
             subprocess.run(["pactl", "set-default-sink", target_sink], check=True)

@@ -6,10 +6,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ForbiddenError
 from app.core.db import get_db
 from app.core.events import publish_sync_event
+from app.core.presence import get_device_status as compute_device_status, record_heartbeat
+from app.core.time import utc_now
+from app.models.elder import ElderSession
 from app.models.user import User
+from sqlalchemy import select
 from app.routers.deps import CurrentActor, get_current_actor, get_current_user
 from app.schemas.elder import (
     CareTeamMemberResponse,
+    DeviceHeartbeatRequest,
+    DeviceStatusResponse,
     ElderCreateRequest,
     ElderCredentialsResponse,
     ElderPreferencesUpdateRequest,
@@ -88,6 +94,69 @@ async def update_current_elder_preferences(
         created_at=elder.created_at,
     )
 
+
+
+@router.post("/elders/me/heartbeat", response_model=DeviceStatusResponse)
+async def record_current_elder_heartbeat(
+    payload: DeviceHeartbeatRequest | None = None,
+    actor: CurrentActor = Depends(get_current_actor),
+    db: AsyncSession = Depends(get_db),
+) -> DeviceStatusResponse:
+    """Records live presence heartbeat from an AIRA hardware node (Raspberry Pi)."""
+    if not actor.is_elder or not actor.elder_id:
+        raise ForbiddenError(detail="Only authenticated elders can send heartbeats.")
+
+    req = payload or DeviceHeartbeatRequest()
+    transitioned_online, seen_at = record_heartbeat(
+        actor.elder_id,
+        device_label=req.device_label,
+        source=req.source,
+    )
+
+    # Persist last_seen_at to latest active ElderSession every ~30s so status survives restarts
+    try:
+        sess_stmt = (
+            select(ElderSession)
+            .where(ElderSession.elder_id == actor.elder_id, ElderSession.revoked_at.is_(None))
+            .order_by(ElderSession.created_at.desc())
+        )
+        session = (await db.execute(sess_stmt)).scalars().first()
+        if session is not None:
+            now = utc_now()
+            should_flush = session.last_seen_at is None or (now - session.last_seen_at).total_seconds() >= 25
+            if should_flush:
+                session.last_seen_at = seen_at
+                await db.commit()
+    except Exception:
+        pass
+
+    if transitioned_online:
+        publish_sync_event("device_status", actor.elder_id, {"is_live": True})
+
+    status_data = compute_device_status(actor.elder_id, db_last_seen_at=seen_at, db_label=req.device_label)
+    return DeviceStatusResponse(**status_data)
+
+
+@router.get("/elders/{elder_id}/device-status", response_model=DeviceStatusResponse)
+async def get_elder_device_status(
+    elder_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DeviceStatusResponse:
+    """Returns whether the elder's AIRA hardware device is currently live online."""
+    service = ElderService(db)
+    await service.require_care_link(elder_id, current_user.id)
+
+    sess_stmt = (
+        select(ElderSession)
+        .where(ElderSession.elder_id == elder_id, ElderSession.revoked_at.is_(None))
+        .order_by(ElderSession.last_seen_at.desc(), ElderSession.created_at.desc())
+    )
+    session = (await db.execute(sess_stmt)).scalars().first()
+    db_seen = session.last_seen_at if session else None
+    db_label = session.device_label if session else None
+    status_data = compute_device_status(elder_id, db_last_seen_at=db_seen, db_label=db_label)
+    return DeviceStatusResponse(**status_data)
 
 
 @router.get("/elders", response_model=List[ElderResponse])
