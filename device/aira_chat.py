@@ -89,7 +89,7 @@ try:
     )
 except ImportError:
     AiraApiClient = None  # type: ignore
-    DEFAULT_API_URL = "https://aira-api.onrender.com"
+    DEFAULT_API_URL = "https://aira-api-xszs.onrender.com"
     append_console_log = lambda line: None  # noqa: E731
     consume_touch_stop = lambda: False  # noqa: E731
     consume_touch_wake = lambda: False  # noqa: E731

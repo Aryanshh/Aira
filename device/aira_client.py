@@ -26,7 +26,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
 
-DEFAULT_API_URL = "https://aira-api.onrender.com"
+DEFAULT_API_URL = "https://aira-api-xszs.onrender.com"
 _TMP_DIR = "/tmp" if sys.platform != "win32" else os.environ.get("TEMP", ".")
 CACHE_FILE = os.path.join(_TMP_DIR, "aira_sync_cache.json")
 TOUCH_WAKE_FILE = os.path.join(_TMP_DIR, "aira_touch_wake")
@@ -111,11 +111,21 @@ def wait_for_internet_and_backend(
 
         try:
             req = urllib.request.Request(health_url, method="GET")
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            req_timeout = min(20, max(5, int(deadline - time.time())))
+            with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                 if 200 <= resp.status < 300:
                     print(f"🟢 AIRA Backend is online and ready ({target})!")
                     set_live_status("[API] AIRA Cloud online and ready!")
                     return True
+        except urllib.error.HTTPError as err:
+            remaining = max(0, int(deadline - time.time()))
+            if err.code == 404:
+                msg = f"⚠️ HTTP 404 at {health_url} — update AIRA_API_URL in device/.env ({remaining}s left)"
+            else:
+                msg = f"⏳ Backend HTTP {err.code}, retrying... ({remaining}s left)"
+            print(msg)
+            set_live_status(msg)
+            time.sleep(check_interval)
         except Exception:
             remaining = max(0, int(deadline - time.time()))
             msg = f"⏳ Backend waking up or unreachable, retrying... ({remaining}s left)"

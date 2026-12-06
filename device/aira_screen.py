@@ -44,7 +44,7 @@ try:
     )
 except ImportError:
     AiraApiClient = None
-    DEFAULT_API_URL = "https://aira-api.onrender.com"
+    DEFAULT_API_URL = "https://aira-api-xszs.onrender.com"
     get_live_status = lambda: ""  # noqa: E731
     is_recording_active = lambda: False  # noqa: E731
     load_aira_env = lambda: []  # noqa: E731

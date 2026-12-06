@@ -4,7 +4,7 @@
 # Configures the Pi so on EVERY power-on / reboot:
 #   1. Pi auto-logs into Desktop session & brings up Wi-Fi + PipeWire + Mivi Play
 #   2. aira-chat.service (systemd --user) auto-starts aira_chat.py (--auto-boot)
-#      -> waits for Wi-Fi & Render Cloud API (https://aira-api.onrender.com)
+#      -> waits for Wi-Fi & Render Cloud API (https://aira-api-xszs.onrender.com)
 #      -> runs hands-free 'Hey Aira' + [Enter] + 3.5" touch wake + Medicine Alarms
 #   3. ~/.config/autostart/aira-screen.desktop opens aira_screen.py --fullscreen
 # ==============================================================================
@@ -42,7 +42,7 @@ done
 echo "🐍 Python selected: $PYTHON_BIN"
 
 # 2. Configure device/.env (preserve existing values as defaults if present)
-EXISTING_API="https://aira-api.onrender.com"
+EXISTING_API="https://aira-api-xszs.onrender.com"
 EXISTING_KEY=""
 EXISTING_CODE="AIRA-7K3Q"
 EXISTING_PIN="1234"
@@ -52,6 +52,9 @@ if [ -f "$ENV_FILE" ]; then
   source "$ENV_FILE" || true
   set +a
   EXISTING_API="${AIRA_API_URL:-$EXISTING_API}"
+  if [ "$EXISTING_API" = "https://aira-api.onrender.com" ]; then
+    EXISTING_API="https://aira-api-xszs.onrender.com"
+  fi
   EXISTING_KEY="${GEMINI_API_KEY:-}"
   EXISTING_CODE="${AIRA_ACCESS_CODE:-$EXISTING_CODE}"
   EXISTING_PIN="${AIRA_PIN:-$EXISTING_PIN}"

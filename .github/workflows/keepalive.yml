@@ -1,0 +1,26 @@
+name: Keep Render Backend Awake
+
+on:
+  schedule:
+    # Ping every 10 minutes to reduce Render free-tier 15-minute idle spin-downs.
+    # For stricter sub-5-minute guarantees (since GitHub Actions crons can jitter),
+    # pair this with a free 5-min HTTP monitor on cron-job.org or UptimeRobot.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    name: Wake & Ping AIRA Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /health endpoint
+        env:
+          HEALTH_URL: ${{ vars.AIRA_KEEPALIVE_URL || 'https://aira-api-xszs.onrender.com/health' }}
+        run: |
+          echo "Pinging ${HEALTH_URL}..."
+          code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 75 --retry 2 --retry-delay 5 "${HEALTH_URL}")
+          cat /tmp/health.json || true
+          echo ""
+          echo "HTTP status: ${code}"
+          test "${code}" -ge 200 -a "${code}" -lt 300

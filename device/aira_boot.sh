@@ -48,7 +48,7 @@ for ENV_FILE in "$SCRIPT_DIR/.env" "${HOME}/aira/.env" "$REPO_DIR/.env"; do
   fi
 done
 
-export AIRA_API_URL="${AIRA_API_URL:-https://aira-api.onrender.com}"
+export AIRA_API_URL="${AIRA_API_URL:-https://aira-api-xszs.onrender.com}"
 
 # Detect best Python interpreter (prefer ~/aira/venv -> repo .venv -> system python3)
 PYTHON_BIN=""
