@@ -92,7 +92,7 @@ class AiraScreenApp:
         # Bind Esc to toggle fullscreen/half-screen, and Enter/Space to toggle speak/answer
         self.root.bind("<Escape>", lambda e: self.toggle_fullscreen())
         for key_seq in ("<Return>", "<KP_Enter>", "<space>"):
-            self.root.bind(key_seq, self._on_enter_key)
+            self.root.bind_all(key_seq, self._on_enter_key)
 
         # State
         self.elder_name = "दादाजी"
@@ -623,6 +623,12 @@ class AiraScreenApp:
 
     def _on_enter_key(self, event=None):
         """Handles [Enter] / [Space] key to start speaking or finish answering."""
+        if event and getattr(event, "widget", None):
+            try:
+                if event.widget.winfo_toplevel() is not self.root:
+                    return None
+            except Exception:
+                pass
         self.on_voice_talk_clicked()
         return "break"
 

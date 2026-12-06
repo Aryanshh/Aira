@@ -94,6 +94,20 @@ except ImportError:
     set_recording_state = lambda active: None  # noqa: E731
     wait_for_internet_and_backend = lambda *a, **kw: False  # noqa: E731
 
+# Optional 2-wire physical push-button GPIO support
+try:
+    from aira_button import (
+        DEFAULT_BUTTON_GPIO,
+        PushButtonWatcher,
+        gpio_to_physical_pin,
+        parse_button_gpio,
+    )
+except ImportError:
+    DEFAULT_BUTTON_GPIO = 26
+    PushButtonWatcher = None  # type: ignore
+    gpio_to_physical_pin = lambda pin: None  # noqa: E731
+    parse_button_gpio = lambda raw, default=26: None  # noqa: E731
+
 # Load .env configuration immediately so defaults (Vosk model, API URL, keys) resolve cleanly
 load_aira_env()
 
@@ -422,38 +436,21 @@ def get_date_string_hindi() -> str:
 
 def get_proactive_greeting(client: Optional[AiraApiClient] = None) -> str:
     """
-    Generates warm, empathetic greeting aware of real-time webapp medicine status.
+    Generates bilingual (English + Hindi) bootup announcement + proactive medicine check.
     """
-    elder_name = client.get_preferred_name() if client else "दादाजी"
-    now = datetime.datetime.now()
-    hour = now.hour
-
     due_doses = client.get_due_or_upcoming_doses(window_minutes=60) if client else []
     med_hint = ""
     if due_doses:
         first_med = due_doses[0].get("medicine_name", "दवा")
         med_hint = f" आपकी {first_med} का समय भी पास है, क्या आपने समय पर ले ली?"
 
-    if 5 <= hour < 12:
-        return (
-            f"नमस्ते {elder_name}! सुप्रभात, सादर प्रणाम। मैं आपकी साथी आइरा हूँ। "
-            f"आज आपकी तबीयत कैसी है? क्या आपने सुबह की चाय और नाश्ता कर लिया?{med_hint}"
-        )
-    elif 12 <= hour < 17:
-        return (
-            f"नमस्ते {elder_name}! दोपहर का प्रणाम। मैं आपकी साथी आइरा हूँ। "
-            f"क्या आपने दोपहर का भोजन कर लिया?{med_hint}"
-        )
-    elif 17 <= hour < 21:
-        return (
-            f"नमस्ते {elder_name}! शुभ संध्या। आज आपका पूरा दिन कैसा रहा? "
-            f"क्या आपकी तबीयत बिल्कुल ठीक है?{med_hint}"
-        )
-    else:
-        return (
-            f"नमस्ते {elder_name}! शुभ रात्रि। "
-            f"सोने से पहले क्या आपने अपनी रात की दवा ले ली? कोई भी सेवा हो तो मुझे बताइए।"
-        )
+    return (
+        "Hey, this is Aira, your personal medical assistant. "
+        "नमस्ते, मैं आइरा हूँ, आपकी पर्सनल मेडिकल असिस्टेंट। "
+        "Reach out to me for anything and everything. "
+        "किसी भी चीज़ और हर बात के लिए मुझे कभी भी बुलाइए।"
+        f"{med_hint}"
+    )
 
 
 def handle_local_intent(query: str, client: Optional[AiraApiClient] = None) -> str:
@@ -606,6 +603,7 @@ def record_speech_push_to_talk(
     silence_timeout: float = 2.2,
     auto_stop_on_speech: bool = True,
     mic_gain: float = 2.5,
+    button_watcher: Any | None = None,
 ) -> bool:
     """
     High-sensitivity recorder tuned for Boya condenser/lapel microphones on USB sound cards:
@@ -652,6 +650,11 @@ def record_speech_push_to_talk(
     while check_manual_wake_trigger():
         pass
     consume_touch_stop()
+    held_into_recording = bool(button_watcher and button_watcher.is_pressed())
+    button_was_held_long = held_into_recording
+    if button_watcher:
+        button_watcher.consume_press()
+        button_watcher.consume_release()
     set_recording_state(True)
 
     recorded_frames: list[bytes] = []
@@ -664,7 +667,7 @@ def record_speech_push_to_talk(
     baseline_noise_rms = 220.0
 
     print("\n🔴 RECORDING (High-Sensitivity Boya Mode)... Speak naturally in Hindi/English")
-    print("   👉 Tip: Press [Enter] (or tap '⏹️ भेजें') anytime to finish speaking & get your answer.\n")
+    print("   👉 Tip: Press [Enter], release/tap Push Button, or tap '⏹️ भेजें' anytime to get your answer.\n")
 
     stream.start()
     try:
@@ -702,11 +705,23 @@ def record_speech_push_to_talk(
         while time.time() - start_time < max_duration:
             now = time.time()
             if now - start_time > 0.35 and (check_manual_wake_trigger() or consume_touch_stop()):
-                print("\n⏹️  [Enter pressed — Finished speaking, generating answer...]")
+                print("\n⏹️  [Enter/Touch pressed — Finished speaking, generating answer...]")
                 break
 
-            # Don't hang full 16s if user stayed silent
-            if not speech_started and (now - start_time) > no_speech_patience:
+            btn_currently_held = bool(button_watcher and button_watcher.is_pressed())
+            if button_watcher:
+                if btn_currently_held and button_watcher.press_duration() >= 0.45:
+                    button_was_held_long = True
+                if now - start_time > 0.35:
+                    if button_was_held_long and (button_watcher.consume_release() or not btn_currently_held):
+                        print("\n⏹️  [Push button released — Finished speaking, generating answer...]")
+                        break
+                    if not button_was_held_long and button_watcher.consume_press():
+                        print("\n⏹️  [Push button pressed — Finished speaking, generating answer...]")
+                        break
+
+            # Don't hang full 16s if user stayed silent (unless physically holding push-to-talk button)
+            if not btn_currently_held and not speech_started and (now - start_time) > no_speech_patience:
                 print("\n⏹️  [No speech detected within listen window]")
                 break
 
@@ -743,13 +758,16 @@ def record_speech_push_to_talk(
                 sys.stdout.flush()
 
             # End of speech: require at least 0.32s speech and silence_timeout pause
-            if auto_stop_on_speech and speech_started and speech_duration >= 0.32:
+            # (wait patiently while physical push button is actively held down)
+            if not btn_currently_held and auto_stop_on_speech and speech_started and speech_duration >= 0.32:
                 if now - last_sound_time > silence_timeout:
                     print("\n⏹️  [Speech finished]")
                     break
     finally:
         set_recording_state(False)
         consume_touch_stop()
+        if button_watcher:
+            button_watcher.clear_events()
         stream.stop()
         stream.close()
 
@@ -1046,6 +1064,7 @@ class MedicineAlarmDaemon:
         voice: str = DEFAULT_VOICE,
         sink: str | None = None,
         mic_gain: float = DEFAULT_MIC_GAIN,
+        button_watcher: Any | None = None,
     ) -> None:
         self.api_client = api_client
         self.bot = bot
@@ -1053,6 +1072,7 @@ class MedicineAlarmDaemon:
         self.voice = voice
         self.sink = sink
         self.mic_gain = mic_gain
+        self.button_watcher = button_watcher
         self.running = False
         self.last_reminded: Dict[str, float] = {}  # dose_id -> timestamp
         self.thread: Optional[threading.Thread] = None
@@ -1198,6 +1218,7 @@ class MedicineAlarmDaemon:
                     max_duration=7.0,
                     silence_timeout=1.8,
                     mic_gain=self.mic_gain,
+                    button_watcher=self.button_watcher,
                 )
 
                 if rec_ok:
@@ -1347,12 +1368,14 @@ def _wait_for_interaction(
     vosk_model: Any | None,
     has_tty: bool,
     mic_gain: float = DEFAULT_MIC_GAIN,
+    button_watcher: Any | None = None,
 ) -> Tuple[str, str]:
     """
     Waits simultaneously for:
       1. Hands-free Vosk wake word ('Hey Aira' / 'नमस्ते' / 'सुनो') when vosk_model is loaded
-      2. Touchscreen button signal (/tmp/aira_touch_wake) from aira_screen.py
-      3. [Enter] or typed question when an interactive terminal is attached
+      2. Physical 2-wire Push Button switch (GPIO -> GND)
+      3. Touchscreen button signal (/tmp/aira_touch_wake) from aira_screen.py
+      4. [Enter] or typed question when an interactive terminal is attached
     Yields the microphone immediately whenever MedicineAlarmDaemon requests it.
     """
     while True:
@@ -1362,7 +1385,10 @@ def _wait_for_interaction(
             continue
 
         if vosk_model is None or KaldiRecognizer is None:
-            # No Vosk model: poll non-blockingly for touchscreen wake & optional TTY input
+            # No Vosk model: poll non-blockingly for push button, touchscreen wake & optional TTY input
+            if button_watcher and button_watcher.consume_press():
+                print("\n🎯 [Push Button Triggered]")
+                return ("voice_wake", "Push button")
             if consume_touch_wake():
                 return ("voice_wake", "Touchscreen button")
             term = poll_terminal_trigger()
@@ -1370,7 +1396,7 @@ def _wait_for_interaction(
                 if term.lower() in ("exit", "quit", "q"):
                     return ("exit", "")
                 return ("text", term) if term else ("voice_wake", "Enter key")
-            time.sleep(0.1)
+            time.sleep(0.06)
             continue
 
         audio_q: queue.Queue[bytes] = queue.Queue()
@@ -1380,10 +1406,11 @@ def _wait_for_interaction(
 
             recognizer = KaldiRecognizer(vosk_model, TARGET_RATE)
             stream, _ = create_clean_mic_stream(input_dev, audio_q, gain=mic_gain)
+            btn_hint = " / Push Button" if (button_watcher and button_watcher.enabled) else ""
             if has_tty:
-                print("\n👂 Listening for 'Hey Aira' (or press [ENTER] / tap '🎤 बोलें')...")
+                print(f"\n👂 Listening for 'Hey Aira' (or press [ENTER]{btn_hint} / tap '🎤 बोलें')...")
             else:
-                print("\n👂 [Auto-Boot] Listening hands-free for 'Hey Aira' / 'नमस्ते' (or tap '🎤 बोलें')...")
+                print(f"\n👂 [Auto-Boot] Listening hands-free for 'Hey Aira' / 'नमस्ते' (or [ENTER]{btn_hint} / tap '🎤 बोलें')...")
 
             stream.start()
             try:
@@ -1393,6 +1420,10 @@ def _wait_for_interaction(
                     if _alarm_mic_requested.is_set():
                         # Yield mic cleanly for MedicineAlarmDaemon
                         break
+
+                    if button_watcher and button_watcher.consume_press():
+                        print("\n🎯 [Push Button Wake Triggered]")
+                        return ("voice_wake", "Push button")
 
                     if consume_touch_wake():
                         print("\n🎯 [Touchscreen Wake Triggered]")
@@ -1468,6 +1499,7 @@ def run_chat_loop(
     wait_network: bool = False,
     wait_timeout: int = 90,
     mic_gain: float = DEFAULT_MIC_GAIN,
+    button_gpio: str | int | None = None,
 ) -> None:
     """Full-scale AIRA Companion synced with FastAPI Webapp (auto-boot & hybrid wake ready)."""
     if sd is None or np is None:
@@ -1514,14 +1546,26 @@ def run_chat_loop(
             print(f"⏳ Loading Vosk wake-word model from {model_path}...")
             vosk_model = Model(model_path)
         except Exception as e:
-            print(f"⚠️ Could not load Vosk model ({e}); falling back to Enter/Touchscreen trigger.")
+            print(f"⚠️ Could not load Vosk model ({e}); falling back to Enter/Touchscreen/Button trigger.")
+
+    # Initialize optional 2-wire GPIO Push Button switch (default BCM GPIO 26 / Physical Pin 37 + GND Pin 39)
+    resolved_btn_gpio = parse_button_gpio(
+        button_gpio if button_gpio is not None else os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO))
+    )
+    button_watcher = PushButtonWatcher(gpio_pin=resolved_btn_gpio) if PushButtonWatcher else None
+    button_ok = button_watcher.start() if button_watcher else False
+    btn_summary = (
+        f"Active on GPIO {resolved_btn_gpio} (Pin {gpio_to_physical_pin(resolved_btn_gpio) or '?'}) [{button_watcher.backend}]"
+        if (button_watcher and button_ok)
+        else (button_watcher.backend if button_watcher else "disabled")
+    )
 
     if vosk_model is not None:
-        interaction_desc = "Hands-free 'Hey Aira' + [ENTER] Key + 3.5\" Touch + Alarms"
+        interaction_desc = "Hands-free 'Hey Aira' + [ENTER] Key + 2-Wire Push Button + 3.5\" Touch + Alarms"
     elif has_tty:
-        interaction_desc = "Push-to-Talk [ENTER] Key + 3.5\" Touch + Automated Alarms"
+        interaction_desc = "Push-to-Talk [ENTER] Key + 2-Wire Push Button + 3.5\" Touch + Alarms"
     else:
-        interaction_desc = "3.5\" Touch Wake + Automated Medicine Alarms (No Vosk model found)"
+        interaction_desc = "2-Wire Push Button + [ENTER] on Screen + 3.5\" Touch + Alarms (No Vosk model found)"
 
     print("\n" + "=" * 68)
     print("🌸 AIRA Professional Voice Companion & Webapp Hardware Node")
@@ -1532,15 +1576,23 @@ def run_chat_loop(
     print(f"   Elder Profile: {elder_name} (Code: {client.access_code})")
     print(f"   Medicines    : {med_count} scheduled doses today")
     print(f"   Doctor       : {doc_str}")
+    print(f"   Push Button  : {btn_summary}")
     print(f"   Interaction  : {interaction_desc}")
     print("=" * 68 + "\n")
 
-    # Clear any leftover touch/stop flags from previous runs
+    # Clear any leftover touch/stop/button flags from previous runs
     consume_touch_wake()
     consume_touch_stop()
+    if button_watcher:
+        button_watcher.clear_events()
     set_recording_state(False)
 
-    # Step 2: Start background medicine alarm daemon
+    # Step 2: Speak bilingual bootup greeting first so alarm daemon never interrupts it
+    greeting = get_proactive_greeting(client)
+    print(f"🗣️  AIRA: \"{greeting}\"\n")
+    speak_aira(greeting, voice=voice, sink=sink)
+
+    # Step 3: Start background medicine alarm daemon
     alarm_daemon = MedicineAlarmDaemon(
         api_client=client,
         bot=bot,
@@ -1548,23 +1600,27 @@ def run_chat_loop(
         voice=voice,
         sink=sink,
         mic_gain=mic_gain,
+        button_watcher=button_watcher,
     )
     alarm_daemon.start()
-
-    # Step 3: Proactive greeting on startup (speaks, but history stays clean)
-    greeting = get_proactive_greeting(client)
-    print(f"🗣️  AIRA: \"{greeting}\"\n")
-    speak_aira(greeting, voice=voice, sink=sink)
 
     while True:
         try:
             if vosk_model is None and has_tty:
-                print("\n👉 Press [ENTER] to speak (or type question & press Enter, or tap '🎤 बोलें')...")
+                print("\n👉 Press [ENTER] or Push Button to speak (or type question & press Enter, or tap '🎤 बोलें')...")
 
-            action, payload = _wait_for_interaction(input_dev, vosk_model, has_tty, mic_gain=mic_gain)
+            action, payload = _wait_for_interaction(
+                input_dev,
+                vosk_model,
+                has_tty,
+                mic_gain=mic_gain,
+                button_watcher=button_watcher,
+            )
 
             if action == "exit":
                 alarm_daemon.stop()
+                if button_watcher:
+                    button_watcher.stop()
                 farewell = f"नमस्ते {elder_name}! अपना ख्याल रखिएगा, आपका दिन मंगलमय हो।"
                 print(f"🌸 AIRA: \"{farewell}\"")
                 speak_aira(farewell, voice=voice, sink=sink)
@@ -1578,14 +1634,19 @@ def run_chat_loop(
                 speak_aira(reply, voice=voice, sink=sink)
                 continue
 
-            # action == "voice_wake": speak short ack (for wake word/touch/Enter), then record query
+            # action == "voice_wake": speak short ack (for wake word/touch/Enter/button), then record query
             with _mic_lock:
-                if payload.startswith("Wake word") or payload in ("Touchscreen button", "Enter key"):
+                if payload.startswith("Wake word") or payload in ("Touchscreen button", "Enter key", "Push button"):
                     ack_prompt = "हाँ जी, बताइए?" if voice in ("swara", "priyamvada", "espeak-hi") else "Yes, I'm listening!"
                     print(f"🗣️  AIRA: \"{ack_prompt}\"")
                     speak_aira(ack_prompt, voice=voice, sink=sink)
 
-                recorded = record_speech_push_to_talk(input_dev, out_wav=DEFAULT_QUERY_WAV, mic_gain=mic_gain)
+                recorded = record_speech_push_to_talk(
+                    input_dev,
+                    out_wav=DEFAULT_QUERY_WAV,
+                    mic_gain=mic_gain,
+                    button_watcher=button_watcher,
+                )
 
             if not recorded:
                 notify = "माफ़ कीजिए, मुझे आपकी आवाज़ सुनाई नहीं दी। कृपया थोड़ा नज़दीक आकर दोबारा बोलिए।"
@@ -1603,6 +1664,8 @@ def run_chat_loop(
 
         except KeyboardInterrupt:
             alarm_daemon.stop()
+            if button_watcher:
+                button_watcher.stop()
             print("\n🛑 Stopped by user.")
             break
         except Exception as err:
@@ -1670,6 +1733,7 @@ def main() -> None:
     parser.add_argument("--wait-network", action="store_true", help="Wait for internet and wake backend API before greeting")
     parser.add_argument("--wait-timeout", type=int, default=90, help="Max seconds to wait for network/backend on boot (default: 90)")
     parser.add_argument("--mic-gain", type=float, default=DEFAULT_MIC_GAIN, help="Software mic preamp gain for quiet Boya mics (default: 2.5)")
+    parser.add_argument("--button-gpio", default=os.environ.get("AIRA_BUTTON_GPIO", str(DEFAULT_BUTTON_GPIO)), help="BCM GPIO pin for 2-wire push button switch to GND (default: 26 / Physical Pin 37; 'off' to disable)")
     parser.add_argument("--auto-boot", action="store_true", help="Boot mode: waits for network/Render backend and enables hands-free wake word")
 
     args = parser.parse_args()
@@ -1698,6 +1762,7 @@ def main() -> None:
             wait_network=args.wait_network or args.auto_boot,
             wait_timeout=args.wait_timeout,
             mic_gain=args.mic_gain,
+            button_gpio=args.button_gpio,
         )
 
 

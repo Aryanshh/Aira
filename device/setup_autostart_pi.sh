@@ -84,9 +84,15 @@ AIRA_PIN=${AIRA_PIN}
 AIRA_VOICE=swara
 AIRA_MIC_DEVICE=USB
 AIRA_MIC_GAIN=2.5
+AIRA_BUTTON_GPIO=${AIRA_BUTTON_GPIO:-26}
 EOF
 chmod 600 "$ENV_FILE"
 echo "✅ Saved configuration to $ENV_FILE (permissions: 600)"
+
+# Install optional GPIO push-button packages on Raspberry Pi OS (non-fatal)
+if command -v apt-get >/dev/null 2>&1; then
+  sudo apt-get install -y -qq python3-gpiozero python3-rpi-lgpio >/dev/null 2>&1 || true
+fi
 
 # 3. Check Vosk Wake-Word Model for hands-free 'Hey Aira'
 HAS_VOSK=false
@@ -189,11 +195,12 @@ echo "✨ AIRA Auto-Boot Installation Complete!"
 echo "===================================================================="
 echo "On every Raspberry Pi power-on:"
 echo "  1. Wi-Fi connects & AIRA wakes ${AIRA_API_URL}"
-echo "  2. Mivi Play Bluetooth speaker auto-connects"
-echo "  3. aira_chat.py runs hands-free ('Hey Aira' / 'नमस्ते' + Alarms)"
+echo "  2. Mivi Play Bluetooth speaker auto-connects & speaks bilingual greeting"
+echo "  3. aira_chat.py listens via 'Hey Aira' + [Enter] + 2-wire Push Button (Pin 37 + Pin 39) + Alarms"
 echo "  4. aira_screen.py opens half-screen on your 3.5\" display"
 echo ""
 echo "Useful commands:"
+echo "  • Test 2-wire button    : ${PYTHON_BIN} ${SCRIPT_DIR}/aira_button.py"
 echo "  • Watch live voice logs : tail -f ${LOG_DIR}/aira-chat.log"
 echo "  • Restart voice bot     : systemctl --user restart aira-chat"
 echo "  • Stop voice bot        : systemctl --user stop aira-chat"
