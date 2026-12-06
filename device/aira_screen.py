@@ -17,6 +17,9 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import queue
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -83,6 +86,7 @@ class AiraScreenApp:
         half_pos: str = "top",
         split_cmd: bool = False,
         cmd_only: bool = False,
+        log_file: str | None = None,
         enable_audio: bool = True,
     ) -> None:
         self.root = root
@@ -94,9 +98,14 @@ class AiraScreenApp:
         self.is_fullscreen = fullscreen and not self.is_half_screen
         self.is_compact = self.is_half_screen or self.is_split_cmd
         self.half_pos = half_pos
+        self.log_file = os.path.expanduser(log_file or "~/aira/logs/aira-chat.log")
         self.cmd_maximized = False
         self._last_cmd_snapshot: tuple[str, ...] = ()
         self._last_live_status = ""
+        self._tail_proc: Optional[subprocess.Popen[str]] = None
+        self._tail_queue: queue.Queue[str] = queue.Queue()
+        self._tail_lines: List[str] = []
+        self._using_live_tail = False
 
         # Screen geometry configuration for 3.5" (480x320) or Half Screen / Split CMD
         self.root.title("AIRA Companion + Live CMD")
@@ -145,29 +154,33 @@ class AiraScreenApp:
         self.btn_cmd_max: Optional[tk.Button] = None
 
         if self.is_cmd_only:
-            self._build_cmd_console(self.root)
+            self._build_cmd_console(self.root, use_grid=False)
         elif self.is_split_cmd:
-            self.ui_container = tk.Frame(self.root, bg=BG_APP, height=160)
-            self.ui_container.pack(side=tk.TOP, fill=tk.X)
-            self.ui_container.pack_propagate(False)
+            self.root.grid_columnconfigure(0, weight=1)
+            self.root.grid_rowconfigure(0, weight=1, uniform="half")
+            self.root.grid_rowconfigure(1, weight=1, uniform="half")
+            self.ui_container = tk.Frame(self.root, bg=BG_APP)
+            self.ui_container.grid(row=0, column=0, sticky="nsew")
             self._build_top_bar(self.ui_container)
             self._build_main_stage(self.ui_container)
             self._build_bottom_bar(self.ui_container)
-            self._build_cmd_console(self.root)
+            self._build_cmd_console(self.root, use_grid=True)
         else:
             self._build_top_bar(self.root)
             self._build_main_stage(self.root)
             self._build_bottom_bar(self.root)
 
-        # Start background clock tick, live CMD console tail & real-time SSE + polling sync
+        # Start background clock tick, live tail -f console & real-time SSE + polling sync
         if not self.is_cmd_only:
             self._tick_clock()
             self._start_sync_thread()
         if self.is_split_cmd or self.is_cmd_only:
+            self._start_tail_process()
             self._poll_console_logs()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _apply_window_geometry(self) -> None:
-        """Configures fullscreen, half-screen (50% of 3.5" 480x320), or split 480x320 CMD window."""
+        """Configures fullscreen, half-screen (50% of 3.5" 480x320), or 50/50 split CMD window."""
         sw = max(480, self.root.winfo_screenwidth() or 480)
         sh = max(320, self.root.winfo_screenheight() or 320)
 
@@ -207,6 +220,11 @@ class AiraScreenApp:
                 self.root.focus_force()
             else:
                 self.root.attributes("-fullscreen", False)
+                if self.is_split_cmd and sys.platform == "linux" and sw <= 600:
+                    try:
+                        self.root.attributes("-zoomed", True)
+                    except Exception:
+                        pass
                 self.root.config(cursor="")
                 self.root.focus_force()
 
@@ -451,10 +469,13 @@ class AiraScreenApp:
         )
         self.btn_voice.pack(side=tk.RIGHT, fill=tk.Y, padx=(3, 0))
 
-    def _build_cmd_console(self, parent: tk.Misc) -> None:
-        """Builds CMD-style live boot, Wi-Fi, API & transcription console in the bottom half."""
+    def _build_cmd_console(self, parent: tk.Misc, use_grid: bool = False) -> None:
+        """Builds CMD-style live tail -f ~/aira/logs/aira-chat.log console in the bottom half."""
         self.cmd_container = tk.Frame(parent, bg="#0A0E14", bd=0)
-        self.cmd_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        if use_grid:
+            self.cmd_container.grid(row=1, column=0, sticky="nsew")
+        else:
+            self.cmd_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
         # Header Strip (20px)
         cmd_hdr = tk.Frame(self.cmd_container, bg="#1E293B", height=20)
@@ -463,7 +484,7 @@ class AiraScreenApp:
 
         tk.Label(
             cmd_hdr,
-            text="C:\\AIRA> LIVE BOOT & VOICE CMD",
+            text="$ tail -f ~/aira/logs/aira-chat.log",
             font=self.font_cmd_bold,
             bg="#1E293B",
             fg="#22C55E",
@@ -542,27 +563,75 @@ class AiraScreenApp:
         self.cmd_text.tag_configure("dim", foreground="#94A3B8")
 
     def toggle_cmd_maximize(self) -> None:
-        """Expands the CMD log view to full 480x320 or restores 50/50 split with Elder UI."""
+        """Expands the tail -f CMD log view to full 480x320 or restores 50/50 split with Elder UI."""
         if not self.ui_container or not self.cmd_container:
             return
         self.cmd_maximized = not self.cmd_maximized
         if self.cmd_maximized:
-            self.ui_container.pack_forget()
+            self.ui_container.grid_remove()
+            self.root.grid_rowconfigure(0, weight=0, uniform="")
             if self.btn_cmd_max:
-                self.btn_cmd_max.config(text="[SPLIT]")
+                self.btn_cmd_max.config(text="[50/50]")
         else:
-            self.cmd_container.pack_forget()
-            self.ui_container.pack(side=tk.TOP, fill=tk.X)
-            self.cmd_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+            self.root.grid_rowconfigure(0, weight=1, uniform="half")
+            self.ui_container.grid(row=0, column=0, sticky="nsew")
             if self.btn_cmd_max:
                 self.btn_cmd_max.config(text="[MAX]")
 
+    def _on_close(self) -> None:
+        if self._tail_proc is not None:
+            try:
+                self._tail_proc.terminate()
+            except Exception:
+                pass
+            self._tail_proc = None
+        self.root.destroy()
+
+    def _start_tail_process(self) -> None:
+        """Runs real `tail -n 35 -F ~/aira/logs/aira-chat.log` subprocess for zero-lag CMD streaming."""
+        user = os.environ.get("USER") or os.environ.get("USERNAME") or "main"
+        cmd_banner = f"{user}@Aira:~$ tail -f ~/aira/logs/aira-chat.log"
+        self._tail_lines = [cmd_banner]
+
+        tail_bin = shutil.which("tail")
+        if not tail_bin or sys.platform == "win32":
+            return
+
+        try:
+            os.makedirs(os.path.dirname(self.log_file), exist_ok=True)
+            self._tail_proc = subprocess.Popen(
+                [tail_bin, "-n", "35", "-F", self.log_file],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+            self._using_live_tail = True
+
+            def _reader() -> None:
+                proc = self._tail_proc
+                if not proc or not proc.stdout:
+                    return
+                for raw_line in proc.stdout:
+                    clean = raw_line.rstrip("\r\n")
+                    if clean.strip():
+                        self._tail_queue.put(clean)
+
+            threading.Thread(target=_reader, daemon=True).start()
+        except Exception:
+            self._using_live_tail = False
+
     def clear_cmd_logs(self) -> None:
         reset_console_log()
+        user = os.environ.get("USER") or os.environ.get("USERNAME") or "main"
+        self._tail_lines = [f"{user}@Aira:~$ tail -f ~/aira/logs/aira-chat.log"]
         self._last_cmd_snapshot = ()
         if self.cmd_text:
             self.cmd_text.config(state=tk.NORMAL)
             self.cmd_text.delete("1.0", tk.END)
+            self.cmd_text.insert(tk.END, self._tail_lines[0], "ok")
             self.cmd_text.config(state=tk.DISABLED)
 
     @staticmethod
@@ -570,6 +639,8 @@ class AiraScreenApp:
         low = line.lower()
         if line.startswith("====") or line.startswith("---"):
             return "dim"
+        if "tail -f " in low:
+            return "ok"
         if "you :" in low or "you:" in low or "you said" in low:
             return "user"
         if "aira:" in low or "aira :" in low or "aira reminder" in low:
@@ -585,18 +656,33 @@ class AiraScreenApp:
         return ""
 
     def _read_best_console_lines(self) -> List[str]:
-        lines = read_console_tail(120)
-        if lines:
-            return lines
-        # Fallback: inspect systemd user log on Pi if aira_boot hasn't written CONSOLE_LOG_FILE yet
-        svc_log = os.path.expanduser("~/aira/logs/aira-chat.log")
-        if os.path.exists(svc_log):
+        if self._using_live_tail:
+            drained = False
+            while True:
+                try:
+                    ln = self._tail_queue.get_nowait()
+                    self._tail_lines.append(ln)
+                    drained = True
+                except queue.Empty:
+                    break
+            if drained and len(self._tail_lines) > 120:
+                self._tail_lines = [self._tail_lines[0]] + self._tail_lines[-119:]
+            return self._tail_lines
+
+        user = os.environ.get("USER") or os.environ.get("USERNAME") or "main"
+        header = [f"{user}@Aira:~$ tail -f ~/aira/logs/aira-chat.log"]
+        if os.path.exists(self.log_file):
             try:
-                with open(svc_log, "r", encoding="utf-8", errors="replace") as fh:
-                    return [ln.rstrip("\r\n") for ln in fh.readlines()[-120:] if ln.strip()]
+                with open(self.log_file, "r", encoding="utf-8", errors="replace") as fh:
+                    rows = [ln.rstrip("\r\n") for ln in fh.readlines()[-120:] if ln.strip()]
+                    if rows:
+                        return header + rows
             except Exception:
                 pass
-        return ["[BOOT] Waiting for AIRA voice daemon logs..."]
+        lines = read_console_tail(120)
+        if lines:
+            return header + lines
+        return header + ["[BOOT] Waiting for ~/aira/logs/aira-chat.log..."]
 
     def _poll_console_logs(self) -> None:
         """Refreshes CMD log scrollback and real-time voice transcription ticker."""
@@ -624,7 +710,7 @@ class AiraScreenApp:
                 self.lbl_cmd_live.config(text=f"> {live}", fg=color)
         except Exception:
             pass
-        self.root.after(180, self._poll_console_logs)
+        self.root.after(120, self._poll_console_logs)
 
     def _tick_clock(self) -> None:
         """Updates live clock every second and syncs live voice-recording button state."""
@@ -883,8 +969,9 @@ def main() -> None:
     parser.add_argument("--fullscreen", action="store_true", help="Launch in fullscreen mode (for 3.5-inch Pi LCD)")
     parser.add_argument("--half-screen", action="store_true", help="Launch in half-screen mode (half of 3.5-inch 480x320 LCD)")
     parser.add_argument("--half-pos", default="top", choices=["top", "bottom", "left", "right"], help="Half-screen dock position (default: top)")
-    parser.add_argument("--split-cmd", action="store_true", help="Split 3.5-inch screen: top half AIRA UI + bottom half live CMD boot & transcribe logs")
+    parser.add_argument("--split-cmd", action="store_true", help="50/50 split 3.5-inch screen: top half AIRA UI + bottom half live tail -f log CMD")
     parser.add_argument("--cmd-half", action="store_true", help="Standalone bottom half CMD live log & transcription window only")
+    parser.add_argument("--log-file", default=os.path.expanduser("~/aira/logs/aira-chat.log"), help="Log file to tail in --split-cmd / --cmd-half mode")
     parser.add_argument("--no-audio", action="store_true", help="Disable voice speech feedback")
     args = parser.parse_args()
 
@@ -901,6 +988,7 @@ def main() -> None:
         half_pos=args.half_pos,
         split_cmd=args.split_cmd,
         cmd_only=args.cmd_half,
+        log_file=args.log_file,
         enable_audio=not args.no_audio,
     )
     root.mainloop()
