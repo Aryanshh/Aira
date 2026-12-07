@@ -187,19 +187,22 @@ export default function StatusDashboardPage() {
   const elderName = selectedElder.preferred_name || selectedElder.full_name;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       {/* Header & View Mode Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight flex items-center gap-2">
-            <Activity className="w-5 h-5 sm:w-6 sm:h-6 text-primary" />
-            <span>{t("title", { name: elderName })}</span>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#78716C] mb-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6900]" />
+            <span>{locale === "hi" ? "दैनिक देखभाल सारांश" : "Care Overview"}</span>
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#292524] tracking-[-0.02em] leading-tight">
+            {t("title", { name: elderName })}
           </h1>
-          <p className="text-xs sm:text-sm text-text-secondary mt-0.5">{t("subtitle")}</p>
+          <p className="text-xs sm:text-sm text-[#57534E] mt-1">{t("subtitle")}</p>
         </div>
 
-        {/* Day / Week / Month Pill Tabs */}
-        <div className="inline-flex w-full sm:w-auto p-1 bg-surface-muted rounded-xl border border-border">
+        {/* Day / Week / Month Hairline Segmented Control */}
+        <div className="inline-flex w-full sm:w-auto p-1 bg-[#F7E2CA]/75 rounded-[12px] border border-[#292524]/10">
           {[
             { id: "day", label: t("tabDay") },
             { id: "week", label: t("tabWeek") },
@@ -209,10 +212,10 @@ export default function StatusDashboardPage() {
               key={tab.id}
               type="button"
               onClick={() => setViewMode(tab.id as any)}
-              className={`flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+              className={`flex-1 sm:flex-none px-4 py-1.5 rounded-[9px] text-xs sm:text-sm font-bold cream-transition ${
                 viewMode === tab.id
-                  ? "bg-surface text-primary shadow-xs font-bold"
-                  : "text-text-secondary hover:text-text-primary"
+                  ? "bg-[#1C1917] text-[#FFF0DF]"
+                  : "text-[#57534E] hover:text-[#292524]"
               }`}
             >
               {tab.label}
@@ -223,11 +226,11 @@ export default function StatusDashboardPage() {
 
       {/* Missed Medicine Highlights Callout (STA-4) */}
       {weekSummary && weekSummary.missed_highlights.length > 0 && (
-        <div className="p-3.5 sm:p-4 rounded-xl bg-accent-amber/15 border border-accent-amber/30 flex items-start gap-2.5 sm:gap-3">
-          <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 text-accent-amber shrink-0 mt-0.5" />
+        <div className="p-4 rounded-[16px] bg-[#FFF7ED] border border-[#FF6900]/25 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-[#FF6900] shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm">
-            <h3 className="font-bold text-text-primary">{t("missedHighlightsTitle")}</h3>
-            <p className="text-text-secondary mt-0.5">
+            <h3 className="font-bold text-[#292524]">{t("missedHighlightsTitle")}</h3>
+            <p className="text-[#57534E] mt-0.5">
               {t("missedHighlightsDesc", {
                 highlights: weekSummary.missed_highlights.join(", "),
               })}
@@ -236,133 +239,151 @@ export default function StatusDashboardPage() {
         </div>
       )}
 
-      {/* VIEW: DAY SUMMARY (STA-1) */}
+      {/* VIEW: DAY SUMMARY (STA-1) — Signature Violet Cream Island Hero Card */}
       {viewMode === "day" && daySummary && (() => {
         const totalScheduled = daySummary.total_scheduled ?? 0;
         const takenCount = daySummary.taken_count ?? 0;
+        const missedCount = daySummary.missed_count ?? 0;
+        const leftCount = Math.max(0, totalScheduled - takenCount - missedCount);
         const adherencePct = daySummary.adherence_pct ?? 100;
         const state = daySummary.state || (totalScheduled > 0 && takenCount >= totalScheduled ? "all_taken" : "in_progress");
 
         return (
-          <div className="space-y-4 sm:space-y-6">
-            <Card className="p-3.5 sm:p-6 md:p-8 bg-surface border border-border shadow-md">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6">
-                {/* Progress Circle & Adherence Stats: Side-by-side on mobile, expansive on desktop */}
-                <div className="flex items-center gap-3.5 sm:gap-6 text-left w-full sm:w-auto min-w-0">
-                  <div className="relative w-24 h-24 sm:w-36 sm:h-36 shrink-0 flex items-center justify-center">
-                    <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r="48"
-                        className="stroke-surface-muted fill-none stroke-[8]"
-                      />
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r="48"
-                        strokeDasharray={301.6}
-                        strokeDashoffset={301.6 - (301.6 * (adherencePct || 0)) / 100}
-                        className={`fill-none stroke-[8] transition-all duration-700 ease-out ${
-                          state === "all_taken"
-                            ? "stroke-accent-green"
-                            : state === "has_missed"
-                            ? "stroke-accent-amber"
-                            : "stroke-primary"
-                        }`}
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center p-1 text-center pointer-events-none select-none overflow-hidden">
-                      <span className="text-xl sm:text-3xl font-black text-text-primary tracking-tight leading-none">
-                        {adherencePct}%
-                      </span>
-                      <span
-                        className="text-[8px] sm:text-[11px] font-semibold text-text-secondary tracking-normal mt-0.5 sm:mt-1 px-1 truncate max-w-[70px] sm:max-w-[100px] leading-tight block"
-                        title={t("adherenceLabel")}
-                      >
-                        {t("adherenceLabel")}
-                      </span>
-                    </div>
-                  </div>
+          <div className="space-y-6">
+            {/* Soft Lilac Aura Wrapper */}
+            <div className="relative">
+              <div
+                className="absolute -inset-3 rounded-[24px] pointer-events-none opacity-55 blur-2xl"
+                style={{
+                  background: "radial-gradient(circle, rgba(245, 208, 254, 0.75) 0%, rgba(255, 240, 223, 0) 72%)",
+                }}
+              />
 
-                  <div className="min-w-0 flex-1 space-y-1 sm:space-y-1.5">
-                    <h2 className="text-base sm:text-2xl font-bold text-text-primary leading-tight">
-                      {state === "all_taken" && t("allDoneTitle")}
-                      {state === "in_progress" && t("inProgressTitle")}
-                      {state === "has_missed" && t("hasMissedTitle")}
-                      {state === "no_doses" && t("noDosesScheduledToday")}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-text-secondary">
-                      {t("takenDosesCount", {
-                        taken: takenCount,
-                        total: totalScheduled,
-                      })}
-                    </p>
+              <div className="relative cream-island-device p-5 sm:p-8">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+                  {/* Left: Adherence Ring & Headline */}
+                  <div className="flex items-center gap-5 sm:gap-7 w-full sm:w-auto min-w-0">
+                    <div className="relative w-24 h-24 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
+                      <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="48"
+                          className="stroke-[#FFF0DF]/20 fill-none stroke-[8]"
+                        />
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="48"
+                          strokeDasharray={301.6}
+                          strokeDashoffset={301.6 - (301.6 * (adherencePct || 0)) / 100}
+                          className={`fill-none stroke-[8] transition-all duration-700 ease-out ${
+                            state === "all_taken"
+                              ? "stroke-[#52F5A5]"
+                              : state === "has_missed"
+                              ? "stroke-[#FF8904]"
+                              : "stroke-[#EFABFB]"
+                          }`}
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center p-1 text-center pointer-events-none select-none">
+                        <span className="clock-face text-2xl sm:text-3xl font-bold text-[#FFF0DF] leading-none">
+                          {adherencePct}%
+                        </span>
+                        <span
+                          className="text-[9px] sm:text-[11px] font-semibold text-[#FFF0DF]/75 mt-1 truncate max-w-[84px]"
+                          title={t("adherenceLabel")}
+                        >
+                          {t("adherenceLabel")}
+                        </span>
+                      </div>
+                    </div>
 
-                    {/* State Pill / Celebration on mobile sits cleanly inline */}
-                    <div className="pt-0.5 sm:hidden">
-                      {state === "all_taken" && (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-accent-green/15 text-accent-green font-bold text-xs border border-accent-green/30">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>{t("allDoneBadge")}</span>
-                        </div>
-                      )}
-                      {state === "has_missed" && (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-accent-crimson/15 text-accent-crimson font-bold text-xs border border-accent-crimson/30">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>{t("missedDosesCount", { count: daySummary.missed_count || 0 })}</span>
-                        </div>
-                      )}
-                      {state === "in_progress" && (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-primary-soft text-primary font-bold text-xs">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>
-                            {t("remainingDosesCount", {
-                              count: Math.max(0, totalScheduled - takenCount),
-                            })}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: State Pill / Celebration on Tablet & Desktop */}
-                <div className="hidden sm:block text-right shrink-0">
-                  {state === "all_taken" && (
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent-green/15 text-accent-green font-bold text-sm border border-accent-green/30">
-                      <Sparkles className="w-4 h-4" />
-                      <span>{t("allDoneBadge")}</span>
-                    </div>
-                  )}
-                  {state === "has_missed" && (
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent-crimson/15 text-accent-crimson font-bold text-sm border border-accent-crimson/30">
-                      <AlertTriangle className="w-4 h-4" />
-                      <span>{t("missedDosesCount", { count: daySummary.missed_count || 0 })}</span>
-                    </div>
-                  )}
-                  {state === "in_progress" && (
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-soft text-primary font-bold text-sm">
-                      <Clock className="w-4 h-4" />
-                      <span>
-                        {t("remainingDosesCount", {
-                          count: Math.max(0, totalScheduled - takenCount),
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <h2 className="text-xl sm:text-2xl font-bold text-[#FFF0DF] tracking-tight leading-tight">
+                        {state === "all_taken" && t("allDoneTitle")}
+                        {state === "in_progress" && t("inProgressTitle")}
+                        {state === "has_missed" && t("hasMissedTitle")}
+                        {state === "no_doses" && t("noDosesScheduledToday")}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#FFF0DF]/80">
+                        {t("takenDosesCount", {
+                          taken: takenCount,
+                          total: totalScheduled,
                         })}
-                      </span>
+                      </p>
+
+                      {/* State Glass Pill */}
+                      <div className="pt-1">
+                        {state === "all_taken" && (
+                          <div className="glass-island inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold text-[#52F5A5]">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>{t("allDoneBadge")}</span>
+                          </div>
+                        )}
+                        {state === "has_missed" && (
+                          <div className="glass-island inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold text-[#FFEDD4]">
+                            <AlertTriangle className="w-3.5 h-3.5 text-[#FF8904]" />
+                            <span>{t("missedDosesCount", { count: missedCount })}</span>
+                          </div>
+                        )}
+                        {state === "in_progress" && (
+                          <div className="glass-island inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold text-[#FFF0DF]">
+                            <Clock className="w-3.5 h-3.5 text-[#EFABFB]" />
+                            <span>
+                              {t("remainingDosesCount", {
+                                count: Math.max(0, totalScheduled - takenCount),
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  )}
+                  </div>
+                </div>
+
+                {/* Base Frosted-Glass Footer Bar */}
+                <div className="mt-6 glass-island rounded-[12px] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#FFF0DF]/80">
+                  <span className="leading-relaxed">{t("privacyHonestStatusNotice")}</span>
+                  <Link
+                    href={`/${locale}/medicines`}
+                    className="inline-flex items-center gap-1 font-bold text-[#FFF0DF] hover:text-[#EFABFB] shrink-0 cream-transition"
+                  >
+                    <span>{t("manageMedicinesLink")}</span>
+                    <span>&rarr;</span>
+                  </Link>
                 </div>
               </div>
+            </div>
 
-              {/* Privacy notice banner (Section 1.2) */}
-              <div className="mt-3.5 sm:mt-6 pt-2.5 sm:pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-text-secondary">
-                <span className="leading-relaxed">{t("privacyHonestStatusNotice")}</span>
-                <Link href={`/${locale}/medicines`} className="text-primary font-bold hover:underline shrink-0">
-                  {t("manageMedicinesLink")} &rarr;
-                </Link>
+            {/* Flat Transparent 3-Metric Row on Cream (Zero Chrome) */}
+            <div className="grid grid-cols-3 gap-4 py-4 border-y border-[#292524]/10 text-center">
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#78716C] block">
+                  {locale === "hi" ? "कुल खुराक" : "Scheduled"}
+                </span>
+                <span className="text-2xl sm:text-3xl font-bold text-[#292524] clock-face">
+                  {totalScheduled}
+                </span>
               </div>
-            </Card>
+              <div className="space-y-1 border-x border-[#292524]/10">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#78716C] block">
+                  {locale === "hi" ? "ली गई" : "Completed"}
+                </span>
+                <span className="text-2xl sm:text-3xl font-bold text-[#15803D] clock-face">
+                  {takenCount}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#78716C] block">
+                  {missedCount > 0 ? (locale === "hi" ? "छूट गई" : "Missed") : (locale === "hi" ? "बाकी" : "Remaining")}
+                </span>
+                <span className={`text-2xl sm:text-3xl font-bold clock-face ${missedCount > 0 ? "text-[#C62828]" : "text-[#292524]"}`}>
+                  {missedCount > 0 ? missedCount : leftCount}
+                </span>
+              </div>
+            </div>
           </div>
         );
       })()}
@@ -370,58 +391,57 @@ export default function StatusDashboardPage() {
       {/* VIEW: WEEK SUMMARY (STA-2) */}
       {viewMode === "week" && weekSummary && (
         <div className="space-y-4 sm:space-y-6">
-          <Card className="p-3.5 sm:p-6 bg-surface border border-border shadow-sm">
+          <Card className="p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
               <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#78716C]">
                   {t("weekOverviewTitle")}
                 </span>
-                <h2 className="text-xl font-bold text-text-primary mt-0.5">
+                <h2 className="text-xl font-bold text-[#292524] mt-0.5 tracking-tight">
                   {t("weekOverallAdherence", {
                     pct: (weekSummary.total_scheduled ?? 0) > 0 ? (weekSummary.overall_adherence_pct ?? 0) : 0,
                   })}
                 </h2>
               </div>
-              <div className="text-left sm:text-right text-xs text-text-secondary">
+              <div className="text-left sm:text-right text-xs font-semibold text-[#57534E] clock-face">
                 <span>
                   {weekSummary.total_taken ?? 0} / {weekSummary.total_scheduled ?? 0} {t("dosesTakenTotal")}
                 </span>
               </div>
             </div>
 
-            {/* 7 Daily Chips */}
-            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
               {(weekSummary.days || []).map((day) => {
                 const dayDate = new Date(day.date + "T00:00:00");
                 const dayName = dayDate.toLocaleDateString(locale, { weekday: "short" });
                 const dayNum = dayDate.getDate();
 
-                let chipColor = "bg-surface-muted text-text-secondary border-border";
-                let dotColor = "bg-text-secondary/40";
+                let chipColor = "bg-[#FFF6EC] text-[#57534E] border-[#292524]/10";
+                let dotColor = "bg-[#78716C]/40";
 
                 if (day.total_scheduled > 0) {
                   if (day.state === "all_taken") {
-                    chipColor = "bg-accent-green/10 border-accent-green/30 text-accent-green";
-                    dotColor = "bg-accent-green";
+                    chipColor = "bg-[#DCFCE7]/70 border-[#15803D]/25 text-[#15803D]";
+                    dotColor = "bg-[#15803D]";
                   } else if (day.state === "has_missed") {
-                    chipColor = "bg-accent-crimson/10 border-accent-crimson/30 text-accent-crimson";
-                    dotColor = "bg-accent-crimson";
+                    chipColor = "bg-[#FEE2E2]/70 border-[#C62828]/25 text-[#C62828]";
+                    dotColor = "bg-[#C62828]";
                   } else {
-                    chipColor = "bg-primary-soft border-primary/20 text-primary";
-                    dotColor = "bg-primary";
+                    chipColor = "bg-[#F5D0FE]/45 border-[#292524]/15 text-[#292524]";
+                    dotColor = "bg-[#4830A8]";
                   }
                 }
 
                 return (
                   <div
                     key={day.date}
-                    className={`p-1 sm:p-2.5 rounded-xl border flex flex-col items-center justify-center text-center transition-all min-w-0 overflow-hidden ${chipColor}`}
+                    className={`p-1.5 sm:p-3 rounded-[12px] border flex flex-col items-center justify-center text-center cream-transition min-w-0 overflow-hidden ${chipColor}`}
                   >
                     <span className="text-[10px] sm:text-xs font-semibold truncate w-full">{dayName}</span>
-                    <span className="text-sm sm:text-lg font-bold my-0.5 sm:my-1">{dayNum}</span>
-                    <div className="flex items-center justify-center gap-0.5 sm:gap-1 w-full">
+                    <span className="text-sm sm:text-lg font-bold my-0.5 sm:my-1 clock-face">{dayNum}</span>
+                    <div className="flex items-center justify-center gap-1 w-full">
                       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
-                      <span className="text-[9px] sm:text-xs font-bold truncate leading-none">
+                      <span className="text-[9px] sm:text-xs font-bold truncate leading-none clock-face">
                         {day.total_scheduled > 0 ? `${day.adherence_pct}%` : "—"}
                       </span>
                     </div>
@@ -436,14 +456,13 @@ export default function StatusDashboardPage() {
       {/* VIEW: MONTH CALENDAR (STA-3) */}
       {viewMode === "month" && monthSummary && (
         <div className="space-y-4 sm:space-y-6">
-          <Card className="p-3.5 sm:p-6 bg-surface border border-border shadow-sm">
-            {/* Month Header & Controls */}
+          <Card className="p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
               <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#78716C]">
                   {t("monthOverviewTitle")}
                 </span>
-                <h2 className="text-xl font-bold text-text-primary mt-0.5">
+                <h2 className="text-xl font-bold text-[#292524] mt-0.5 tracking-tight">
                   {new Date(currentYear, currentMonth - 1).toLocaleDateString(locale, {
                     month: "long",
                     year: "numeric",
@@ -455,27 +474,26 @@ export default function StatusDashboardPage() {
                 <button
                   type="button"
                   onClick={() => changeMonth(-1)}
-                  className="p-2 rounded-lg border border-border hover:bg-surface-muted transition-colors"
+                  className="p-2 rounded-[10px] border border-[#292524]/12 hover:bg-[#F7E2CA]/60 cream-transition"
                   aria-label="Previous month"
                 >
-                  <ChevronLeft className="w-4 h-4 text-text-secondary" />
+                  <ChevronLeft className="w-4 h-4 text-[#292524]" />
                 </button>
-                <span className="text-sm font-bold text-primary px-2">
+                <span className="text-sm font-bold text-[#292524] px-2.5 py-1 rounded-full bg-[#F5D0FE]/60 clock-face">
                   {monthSummary.total_scheduled > 0 ? `${monthSummary.overall_adherence_pct}%` : "—"}
                 </span>
                 <button
                   type="button"
                   onClick={() => changeMonth(1)}
-                  className="p-2 rounded-lg border border-border hover:bg-surface-muted transition-colors"
+                  className="p-2 rounded-[10px] border border-[#292524]/12 hover:bg-[#F7E2CA]/60 cream-transition"
                   aria-label="Next month"
                 >
-                  <ChevronRight className="w-4 h-4 text-text-secondary" />
+                  <ChevronRight className="w-4 h-4 text-[#292524]" />
                 </button>
               </div>
             </div>
 
-            {/* Calendar Grid */}
-            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
               {(monthSummary.days || []).map((day) => {
                 const dayNum = parseInt(day.date.split("-")[2], 10);
                 const hasDoses = day.total_scheduled > 0;
@@ -483,26 +501,26 @@ export default function StatusDashboardPage() {
                 return (
                   <div
                     key={day.date}
-                    className={`h-12 sm:h-16 p-1 sm:p-2 rounded-xl border flex flex-col justify-between transition-all min-w-0 overflow-hidden ${
+                    className={`h-12 sm:h-16 p-1.5 sm:p-2 rounded-[12px] border flex flex-col justify-between cream-transition min-w-0 overflow-hidden ${
                       hasDoses
                         ? day.state === "all_taken"
-                          ? "bg-accent-green/10 border-accent-green/30"
+                          ? "bg-[#DCFCE7]/70 border-[#15803D]/25"
                           : day.state === "has_missed"
-                          ? "bg-accent-crimson/10 border-accent-crimson/30"
-                          : "bg-surface-muted border-border"
-                        : "bg-surface border-border/50 opacity-50"
+                          ? "bg-[#FEE2E2]/70 border-[#C62828]/25"
+                          : "bg-[#FFF6EC] border-[#292524]/12"
+                        : "bg-[#FFF0DF] border-[#292524]/[0.06] opacity-50"
                     }`}
                   >
-                    <span className="text-[11px] sm:text-xs font-bold text-text-primary">{dayNum}</span>
+                    <span className="text-[11px] sm:text-xs font-bold text-[#292524] clock-face">{dayNum}</span>
                     {hasDoses && (
                       <div className="text-right overflow-hidden">
                         <span
-                          className={`text-[9px] sm:text-2xs font-bold truncate block ${
+                          className={`text-[9px] sm:text-2xs font-bold truncate block clock-face ${
                             day.state === "all_taken"
-                              ? "text-accent-green"
+                              ? "text-[#15803D]"
                               : day.state === "has_missed"
-                              ? "text-accent-crimson"
-                              : "text-text-secondary"
+                              ? "text-[#C62828]"
+                              : "text-[#57534E]"
                           }`}
                         >
                           {day.adherence_pct}%

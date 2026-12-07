@@ -611,43 +611,44 @@ export default function ElderSimpleViewPage() {
   }
 
   const primaryContact = contacts[0] || null;
+  const totalDosesCount = doses.length;
+  const takenDosesCount = doses.filter((d) => d.status === "taken").length;
 
   return (
-    <div className="min-h-screen min-h-[100dvh] bg-[#FFF9F3] text-stone-900 flex flex-col font-sans select-none pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
-      {/* Top Header Bar with Safe Area Support */}
-      <header className="sticky top-0 z-30 bg-[#FFF9F3]/95 backdrop-blur-md border-b border-amber-200/60 px-3 sm:px-8 py-2.5 sm:py-3.5 shadow-2xs pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
+    <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans select-none pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
+      {/* Edge-to-Edge Cream Sticky Header */}
+      <header className="sticky top-0 z-30 bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/10 px-3 sm:px-8 py-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] animate-header-rise">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand & Greeting */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <AiraLogo size="md" className="shadow-xs shrink-0" />
+            <AiraLogo size="md" className="shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-black tracking-tight text-stone-900 truncate">
+              <h1 className="text-base sm:text-xl font-bold tracking-tight text-[#292524] truncate">
                 {t("greeting")},{" "}
-                <span className="text-primary font-black">
+                <span className="cream-highlight">
                   {profile?.preferred_name || profile?.full_name || "Care"}
                 </span>
               </h1>
-              <p className="text-[11px] sm:text-sm font-medium text-stone-600 truncate">{currentDate}</p>
+              <p className="text-[11px] sm:text-sm font-medium text-[#57534E] truncate">{currentDate}</p>
             </div>
           </div>
 
           {/* Accessibility Controls: Text Size & Language */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Offline Pill if offline */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {!isOnline && (
-              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold">
-                <WifiOff className="w-4 h-4 text-amber-700" />
+              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF7ED] text-[#8A5A00] border border-[#FF6900]/25 text-xs font-bold">
+                <WifiOff className="w-4 h-4 text-[#FF6900]" />
                 <span>{t("offlineNotice")}</span>
               </div>
             )}
 
             {/* Text Size Stepper (A / A+ / A++) */}
-            <div className="flex items-center bg-stone-100 rounded-xl p-0.5 sm:p-1 border border-stone-200">
+            <div className="flex items-center bg-[#F7E2CA]/80 rounded-[10px] p-0.5 sm:p-1 border border-[#292524]/10">
               <button
                 type="button"
                 onClick={() => handleChangeTextSize(0)}
-                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg text-xs font-bold transition-all ${
-                  textSize === 0 ? "bg-white text-stone-900 shadow-xs" : "text-stone-500 hover:text-stone-900"
+                className={`px-2 py-1 sm:px-2.5 rounded-[7px] text-xs font-bold cream-transition ${
+                  textSize === 0 ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
                 title="Normal text"
               >
@@ -656,8 +657,8 @@ export default function ElderSimpleViewPage() {
               <button
                 type="button"
                 onClick={() => handleChangeTextSize(1)}
-                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg text-xs sm:text-sm font-bold transition-all ${
-                  textSize === 1 ? "bg-white text-stone-900 shadow-xs" : "text-stone-500 hover:text-stone-900"
+                className={`px-2 py-1 sm:px-2.5 rounded-[7px] text-xs sm:text-sm font-bold cream-transition ${
+                  textSize === 1 ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
                 title="Large text"
               >
@@ -666,8 +667,8 @@ export default function ElderSimpleViewPage() {
               <button
                 type="button"
                 onClick={() => handleChangeTextSize(2)}
-                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg text-xs sm:text-base font-bold transition-all ${
-                  textSize === 2 ? "bg-white text-stone-900 shadow-xs" : "text-stone-500 hover:text-stone-900"
+                className={`px-2 py-1 sm:px-2.5 rounded-[7px] text-xs sm:text-base font-bold cream-transition ${
+                  textSize === 2 ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
                 title="Extra large text"
               >
@@ -676,12 +677,12 @@ export default function ElderSimpleViewPage() {
             </div>
 
             {/* Language Toggle */}
-            <div className="flex items-center bg-stone-100 rounded-xl p-0.5 sm:p-1 border border-stone-200 text-xs font-bold">
+            <div className="flex items-center bg-[#F7E2CA]/80 rounded-[10px] p-0.5 sm:p-1 border border-[#292524]/10 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => handleSwitchLanguage("hi")}
-                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg transition-all ${
-                  locale === "hi" ? "bg-primary text-white shadow-xs" : "text-stone-600 hover:text-stone-900"
+                className={`px-2 py-1 sm:px-2.5 rounded-[7px] cream-transition ${
+                  locale === "hi" ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
               >
                 हिन्दी
@@ -689,8 +690,8 @@ export default function ElderSimpleViewPage() {
               <button
                 type="button"
                 onClick={() => handleSwitchLanguage("en")}
-                className={`px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg transition-all ${
-                  locale === "en" ? "bg-primary text-white shadow-xs" : "text-stone-600 hover:text-stone-900"
+                className={`px-2 py-1 sm:px-2.5 rounded-[7px] cream-transition ${
+                  locale === "en" ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
               >
                 EN
@@ -702,7 +703,7 @@ export default function ElderSimpleViewPage() {
               type="button"
               onClick={handleSignOut}
               title={t("signOut")}
-              className="p-2 sm:p-2.5 rounded-xl text-stone-500 hover:text-stone-800 hover:bg-stone-100 transition-colors active:scale-95"
+              className="p-2 rounded-full border border-[#292524]/10 text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95"
             >
               <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -714,19 +715,41 @@ export default function ElderSimpleViewPage() {
       <main className="max-w-4xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-6">
         {/* Offline Banner for Elder */}
         {!isOnline && (
-          <div className="sm:hidden p-3 bg-amber-50 rounded-2xl border border-amber-300 flex items-center justify-between text-xs font-bold text-amber-900">
+          <div className="sm:hidden p-3 bg-[#FFF7ED] rounded-[14px] border border-[#FF6900]/25 flex items-center justify-between text-xs font-bold text-[#8A5A00]">
             <div className="flex items-center gap-2">
-              <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+              <WifiOff className="w-4 h-4 text-[#FF6900] shrink-0" />
               <span>{t("offlineNotice")}</span>
             </div>
-            <span className="text-[11px] text-amber-700 font-normal">
-              {t("todaySubtitle")}
-            </span>
+            <span className="text-[11px] font-normal">{t("todaySubtitle")}</span>
           </div>
         )}
 
-        {/* LARGE EMERGENCY SOS BUTTON (ELD-V4, Section 7) */}
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border-2 border-red-200 shadow-md">
+        {/* Signature Violet Companion Clock & Daily Status Island */}
+        <div className="cream-island-device p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.14em] text-[#FFF0DF]/75 font-semibold">
+              {currentDate}
+            </p>
+            <div className="clock-face text-4xl sm:text-5xl font-bold text-[#FFF0DF] mt-1 leading-none">
+              {currentTime}
+            </div>
+          </div>
+
+          <div className="glass-island rounded-[12px] px-4 py-3 flex items-center gap-3 self-start sm:self-auto">
+            <Pill className="w-5 h-5 text-[#EFABFB] shrink-0" />
+            <div>
+              <p className="text-xs font-bold text-[#FFF0DF] clock-face">
+                {takenDosesCount} / {totalDosesCount} {t("takenState")}
+              </p>
+              <p className="text-[11px] text-[#FFF0DF]/75">
+                {locale === "hi" ? "आज की दवाइयां" : "Today's medicines"}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* LARGE EMERGENCY SOS BUTTON (ELD-V4 — Safety Critical Red Preserved) */}
+        <div className="bg-[#FFF6EC] rounded-[20px] p-4 sm:p-5 border-2 border-[#C62828]/25">
           {sosActive ? (
             <div className="p-6 bg-red-50 rounded-2xl border-2 border-red-500 text-center space-y-3 animate-in fade-in">
               <div className="w-16 h-16 rounded-full bg-red-600 text-white flex items-center justify-center mx-auto shadow-lg animate-pulse">
@@ -838,16 +861,16 @@ export default function ElderSimpleViewPage() {
 
         {/* Low-stock medicine restock alert banner */}
         {lowStockMeds.length > 0 && (
-          <div className="bg-amber-50 rounded-3xl p-4 sm:p-5 border-2 border-amber-300 shadow-sm space-y-3">
+          <div className="bg-[#FFF7ED] rounded-[16px] p-4 sm:p-5 border border-[#FF6900]/30 space-y-3">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-2xl bg-amber-500/20 text-amber-800 shrink-0">
+              <div className="p-2 rounded-[10px] bg-[#FFEDD4] text-[#FF6900] shrink-0">
                 <AlertCircle className="w-6 h-6" />
               </div>
               <div className="min-w-0 flex-1">
-                <h3 className={`font-black text-amber-950 ${fontScale.body}`}>
+                <h3 className={`font-bold text-[#292524] ${fontScale.body}`}>
                   {locale === "hi" ? "दवाई खत्म होने वाली है (Restock Alert)" : "Medicine Restock Needed"}
                 </h3>
-                <p className="text-sm sm:text-base font-semibold text-amber-900 mt-0.5">
+                <p className="text-sm sm:text-base font-semibold text-[#57534E] mt-0.5">
                   {lowStockMeds
                     .map((m) =>
                       locale === "hi"
@@ -857,7 +880,7 @@ export default function ElderSimpleViewPage() {
                     .join(" • ")}
                 </p>
                 {restockNotice && (
-                  <p className="text-sm font-bold text-emerald-700 mt-1.5 flex items-center gap-1.5">
+                  <p className="text-sm font-bold text-[#15803D] mt-1.5 flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{restockNotice}</span>
                   </p>
@@ -890,9 +913,9 @@ export default function ElderSimpleViewPage() {
                     setRestockSending(false);
                   }
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-700 text-white font-bold text-sm hover:bg-amber-800 disabled:opacity-60 shadow-sm active:scale-95 transition-all"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[12px] bg-[#1C1917] text-[#FFF0DF] font-bold text-sm hover:bg-[#292524] disabled:opacity-60 active:scale-95 cream-transition"
               >
-                <MessageSquare className="w-4 h-4" />
+                <MessageSquare className="w-4 h-4 text-[#EFABFB]" />
                 <span>
                   {restockSending
                     ? locale === "hi"
@@ -909,7 +932,7 @@ export default function ElderSimpleViewPage() {
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#25D366] text-white font-bold text-sm hover:bg-[#128C7E] shadow-sm active:scale-95 transition-all"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[12px] bg-[#25D366] text-white font-bold text-sm hover:bg-[#128C7E] active:scale-95 cream-transition"
               >
                 <span>WhatsApp Vasundhra Medicos</span>
               </a>
@@ -918,30 +941,30 @@ export default function ElderSimpleViewPage() {
         )}
 
         {/* Section Tabs: Today's Medicines vs Family & Contacts */}
-        <div className="grid grid-cols-2 p-1.5 bg-stone-200/80 rounded-2xl gap-1">
+        <div className="grid grid-cols-2 p-1.5 bg-[#F7E2CA]/80 rounded-[14px] gap-1 border border-[#292524]/10">
           <button
             type="button"
             onClick={() => setActiveTab("medicines")}
-            className={`py-3.5 px-4 rounded-xl font-black transition-all flex items-center justify-center gap-2.5 ${fontScale.body} ${
+            className={`py-3.5 px-4 rounded-[10px] font-bold cream-transition flex items-center justify-center gap-2.5 ${fontScale.body} ${
               activeTab === "medicines"
-                ? "bg-white text-stone-900 shadow-sm"
-                : "text-stone-600 hover:text-stone-900"
+                ? "bg-[#1C1917] text-[#FFF0DF]"
+                : "text-[#57534E] hover:text-[#292524]"
             }`}
           >
-            <Pill className="w-5 h-5 text-primary" />
+            <Pill className={`w-5 h-5 ${activeTab === "medicines" ? "text-[#EFABFB]" : "text-[#292524]"}`} />
             <span>{t("tabMedicines")}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("contacts")}
-            className={`py-3.5 px-4 rounded-xl font-black transition-all flex items-center justify-center gap-2.5 ${fontScale.body} ${
+            className={`py-3.5 px-4 rounded-[10px] font-bold cream-transition flex items-center justify-center gap-2.5 ${fontScale.body} ${
               activeTab === "contacts"
-                ? "bg-white text-stone-900 shadow-sm"
-                : "text-stone-600 hover:text-stone-900"
+                ? "bg-[#1C1917] text-[#FFF0DF]"
+                : "text-[#57534E] hover:text-[#292524]"
             }`}
           >
-            <Phone className="w-5 h-5 text-emerald-600" />
+            <Phone className={`w-5 h-5 ${activeTab === "contacts" ? "text-[#52F5A5]" : "text-[#15803D]"}`} />
             <span>{t("tabContacts")}</span>
           </button>
         </div>
@@ -1018,7 +1041,7 @@ export default function ElderSimpleViewPage() {
             />
 
             {/* Medical Disclaimer Note (MED-9) */}
-            <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-center text-xs sm:text-sm text-stone-600 leading-relaxed">
+            <div className="p-4 rounded-[14px] bg-[#FFF6EC] border border-[#292524]/10 text-center text-xs sm:text-sm text-[#57534E] leading-relaxed">
               {tCommon("disclaimer")}
             </div>
           </div>
@@ -1027,17 +1050,17 @@ export default function ElderSimpleViewPage() {
         {/* TAB 2: FAMILY & CONTACTS (ELD-V3) */}
         {activeTab === "contacts" && (
           <div className="space-y-4 animate-in fade-in">
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-stone-200 shadow-sm space-y-6">
+            <div className="bg-[#FFF6EC] rounded-[18px] p-6 sm:p-8 border border-[#292524]/12 space-y-6">
               <div>
-                <h2 className={`font-black text-stone-900 ${fontScale.title}`}>
+                <h2 className={`font-bold text-[#292524] tracking-tight ${fontScale.title}`}>
                   {t("tabContacts")}
                 </h2>
-                <p className={`text-stone-600 mt-1 ${fontScale.body}`}>
+                <p className={`text-[#57534E] mt-1 ${fontScale.body}`}>
                   {t("callPrompt")}
                 </p>
               </div>
 
-              <div className="divide-y divide-stone-100">
+              <div className="divide-y divide-[#292524]/10">
                 {contacts.length === 0 ? (
                   <div className="py-8 text-center text-stone-500">
                     {tCommon("loading")}
@@ -1149,21 +1172,21 @@ function PeriodCard({
   onUndo: (id: string) => void;
 }) {
   return (
-    <div className={`rounded-3xl p-5 sm:p-6 border-2 ${bgColor} ${borderColor} shadow-xs space-y-4`}>
+    <div className="rounded-[18px] p-5 sm:p-6 border border-[#292524]/12 bg-[#FFF6EC] space-y-4">
       {/* Period Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-white flex items-center justify-center shadow-xs shrink-0">
-            <Icon className={`w-6 h-6 ${iconColor}`} />
+          <div className="w-10 h-10 rounded-[12px] bg-[#FFF0DF] border border-[#292524]/10 flex items-center justify-center shrink-0">
+            <Icon className={`w-5 h-5 ${iconColor}`} />
           </div>
           <div>
-            <h3 className={`font-black text-stone-900 ${fontScale.title}`}>{title}</h3>
-            <span className="text-xs font-semibold text-stone-500">{timeRange}</span>
+            <h3 className={`font-bold text-[#292524] tracking-tight ${fontScale.title}`}>{title}</h3>
+            <span className="text-xs font-semibold text-[#78716C] clock-face">{timeRange}</span>
           </div>
         </div>
 
         {doses.length > 0 && (
-          <span className="text-xs font-bold px-3 py-1 rounded-full bg-white text-stone-700 border border-stone-200">
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#F5D0FE]/60 text-[#292524] border border-[#292524]/10 clock-face">
             {doses.filter((d) => d.status === "taken").length} / {doses.length} {t("takenState")}
           </span>
         )}
@@ -1171,7 +1194,7 @@ function PeriodCard({
 
       {/* Doses List */}
       {doses.length === 0 ? (
-        <p className="text-xs sm:text-sm text-stone-400 font-medium italic py-2">
+        <p className="text-xs sm:text-sm text-[#78716C] font-medium italic py-2">
           {t("noMedicinesPeriod")}
         </p>
       ) : (
@@ -1184,26 +1207,28 @@ function PeriodCard({
             return (
               <div
                 key={dose.id}
-                className={`p-4 sm:p-5 rounded-2xl bg-white border-2 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs ${
-                  isTaken ? "border-emerald-300 bg-emerald-50/30" : "border-stone-200"
+                className={`p-4 sm:p-5 rounded-[14px] border cream-transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                  isTaken
+                    ? "border-[#15803D]/30 bg-[#DCFCE7]/40"
+                    : "border-[#292524]/12 bg-[#FFF0DF]"
                 }`}
                 style={{
-                  borderLeftWidth: dose.color_tag ? "8px" : undefined,
+                  borderLeftWidth: dose.color_tag ? "6px" : undefined,
                   borderLeftColor: dose.color_tag || undefined,
                 }}
               >
                 {/* Medicine info */}
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 font-mono shrink-0">
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-[6px] bg-[#F7E2CA] text-[#292524] clock-face shrink-0">
                       {dose.scheduled_time.slice(0, 5)}
                     </span>
-                    <h4 className={`text-stone-900 truncate ${fontScale.medName}`}>
+                    <h4 className={`text-[#292524] truncate ${fontScale.medName}`}>
                       {dose.medicine_name}
                     </h4>
                   </div>
 
-                  <p className={`text-stone-600 font-semibold break-words ${fontScale.body}`}>
+                  <p className={`text-[#57534E] font-semibold break-words ${fontScale.body}`}>
                     {dose.dose_label}
                     {dose.instructions && ` • ${dose.instructions}`}
                   </p>
@@ -1213,7 +1238,7 @@ function PeriodCard({
                 <div className="flex items-center gap-2 shrink-0">
                   {isTaken ? (
                     <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <div className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-emerald-100 text-emerald-800 font-black text-base border border-emerald-300">
+                      <div className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-[12px] bg-[#DCFCE7] text-[#15803D] font-bold text-base border border-[#15803D]/25">
                         <Check className="w-5 h-5 stroke-[3]" />
                         <span>{t("takenState")}</span>
                       </div>
@@ -1222,7 +1247,7 @@ function PeriodCard({
                         <button
                           type="button"
                           onClick={() => onUndo(dose.id)}
-                          className="px-4 py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs border border-stone-300 transition-colors"
+                          className="px-4 py-3 rounded-[12px] bg-[#FFF0DF] hover:bg-[#F7E2CA] text-[#292524] font-bold text-xs border border-[#292524]/15 cream-transition"
                           title="Undo within 10 minutes"
                         >
                           {t("undo")} ({formatSeconds(secondsLeft)})
@@ -1233,10 +1258,10 @@ function PeriodCard({
                     <button
                       type="button"
                       onClick={() => onTake(dose.id)}
-                      className={`w-full sm:w-auto flex items-center justify-center gap-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-black shadow-md transition-all ${fontScale.button}`}
+                      className={`w-full sm:w-auto flex items-center justify-center gap-2.5 rounded-[12px] bg-[#1C1917] hover:bg-[#292524] active:scale-[0.98] text-[#FFF0DF] font-bold cream-transition ${fontScale.button}`}
                       style={{ minHeight: "54px" }}
                     >
-                      <Check className="w-6 h-6 stroke-[3]" />
+                      <Check className="w-6 h-6 stroke-[3] text-[#52F5A5]" />
                       <span>{t("takenButton")}</span>
                     </button>
                   )}

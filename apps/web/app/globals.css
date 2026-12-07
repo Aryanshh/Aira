@@ -3,36 +3,53 @@
 @tailwind utilities;
 
 :root {
-  --bg: #FFF8F1;
-  --surface: #FFFFFF;
-  --surface-soft: #FDEFE2;
-  --surface-muted: #F8F3ED;
-  --text: #2B2623;
-  --text-primary: #2B2623;
-  --text-secondary: #6B5F58;
-  --text-muted: #8C7E77;
-  --primary: #B5472F;
-  --primary-soft: #F9E1D9;
-  --primary-hover: #983823;
-  --secondary: #4F7C6B;
-  --secondary-soft: #E2EFE9;
+  /* Cream Island Surface System */
+  --bg: #FFF0DF;
+  --surface: #FFF0DF;
+  --surface-elevated: #FFF6EC;
+  --surface-soft: #F7E2CA;
+  --surface-muted: #EFE0CC;
+
+  /* Charcoal Ink Scale */
+  --text: #292524;
+  --text-primary: #292524;
+  --text-secondary: #57534E;
+  --text-muted: #78716C;
+
+  /* Primary Charcoal CTA & Rationed Coral/Lilac Highlights */
+  --primary: #1C1917;
+  --primary-soft: #F5D0FE;
+  --primary-hover: #292524;
+  --secondary: #4830A8;
+  --secondary-soft: #EDE9FE;
+
+  /* Rationed Accent & Violet Media Surface */
+  --accent-lilac: #EFABFB;
+  --accent-coral: #FF6900;
+  --media-deep: #301860;
+  --media-mid: #4830A8;
+
+  /* Semantic Safety & Care Status Tokens */
   --warning: #8A5A00;
   --warning-bg: #FFF1D6;
   --accent-amber: #B45309;
   --accent-amber-soft: #FEF3C7;
   --accent-emerald: #15803D;
   --accent-emerald-soft: #DCFCE7;
-  --accent-blue: #1D4ED8;
-  --accent-blue-soft: #DBEAFE;
+  --accent-blue: #4830A8;
+  --accent-blue-soft: #EDE9FE;
   --sos: #C62828;
   --sos-soft: #FEE2E2;
-  --border: #EADBCF;
-  --border-focus: #B5472F;
+
+  /* Subtle Ink Hairlines */
+  --border: rgba(41, 37, 36, 0.11);
+  --border-focus: #1C1917;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;
+  background-color: var(--bg);
 }
 
 body {
@@ -55,7 +72,7 @@ body {
   }
 }
 
-/* Safe area padding utilities for notched mobile screens (iPhone & modern Android) */
+/* Safe area padding utilities for notched mobile screens */
 .pb-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
@@ -66,17 +83,66 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Hide scrollbar for Chrome, Safari and Opera */
+/* Hide scrollbar */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
-/* Hide scrollbar for IE, Edge and Firefox */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-/* Splash Screen Animations */
+/* Cream Island Design Utilities */
+.cream-transition {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity, backdrop-filter;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.cream-highlight {
+  background-color: #F5D0FE;
+  color: #292524;
+  padding: 0.05em 0.35em;
+  border-radius: 8px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.cream-island-device {
+  position: relative;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 80% 70% at 18% 15%, rgba(239, 171, 251, 0.42) 0%, transparent 55%),
+    radial-gradient(ellipse 75% 75% at 88% 82%, rgba(255, 105, 0, 0.16) 0%, transparent 55%),
+    linear-gradient(145deg, #4830A8 0%, #301878 52%, #301860 100%);
+  box-shadow:
+    0 20px 25px -5px rgba(48, 24, 96, 0.25),
+    0 8px 10px -6px rgba(48, 24, 96, 0.25);
+  color: #FFF0DF;
+  overflow: hidden;
+}
+
+.cream-island-device::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(25, 12, 50, 0.12) 0%, rgba(0, 0, 0, 0) 30%);
+  pointer-events: none;
+}
+
+.glass-island {
+  background: rgba(255, 240, 223, 0.12);
+  border: 1px solid rgba(255, 240, 223, 0.18);
+  backdrop-filter: blur(40px) saturate(1.15);
+  -webkit-backdrop-filter: blur(40px) saturate(1.15);
+}
+
+.clock-face {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Animations */
 @keyframes heartbeat {
   0% { transform: scale(1); }
   14% { transform: scale(1.06); }
@@ -85,36 +151,30 @@ body {
   70% { transform: scale(1); }
 }
 
-.animate-heartbeat {
-  animation: heartbeat 2s ease-in-out infinite;
+@keyframes header-rise {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-@keyframes splashProgress {
-  0% { width: 0%; }
-  100% { width: 100%; }
+@keyframes splash-progress {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+.animate-heartbeat {
+  animation: heartbeat 2.2s ease-in-out infinite;
+}
+
+.animate-header-rise {
+  animation: header-rise 0.3s cubic-bezier(0, 0, 0.2, 1) both;
 }
 
 .animate-splash-progress {
-  animation: splashProgress 5s linear forwards;
-}
-
-/* Custom scrollbar for clean dashboard tables & sheets */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #D8C7B9;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #BFAEA0;
-}
-
-*:focus-visible {
-  outline: 3px solid var(--primary);
-  outline-offset: 2px;
+  animation: splash-progress 5s linear forwards;
 }

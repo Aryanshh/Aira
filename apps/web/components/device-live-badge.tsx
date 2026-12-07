@@ -73,21 +73,21 @@ export function DeviceLiveBadge() {
   return (
     <div
       title={tooltip}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border cream-transition ${
         isLive
-          ? "bg-accent-green/15 text-accent-green border-accent-green/35"
-          : "bg-surface-muted text-text-secondary border-border"
+          ? "bg-[#1C1917] text-[#FFF0DF] border-[#1C1917]"
+          : "bg-[#FFF0DF] text-[#57534E] border-[#292524]/12"
       }`}
     >
       {isLive ? (
         <>
-          <span className="w-2 h-2 rounded-full bg-accent-green animate-pulse shrink-0" />
-          <Cpu className="w-3.5 h-3.5 shrink-0 hidden md:inline" />
+          <span className="w-2 h-2 rounded-full bg-[#52F5A5] animate-pulse shrink-0" />
+          <Cpu className="w-3.5 h-3.5 shrink-0 hidden md:inline text-[#EFABFB]" />
           <span>{label}</span>
         </>
       ) : (
         <>
-          <WifiOff className="w-3 h-3 shrink-0" />
+          <WifiOff className="w-3 h-3 shrink-0 text-[#78716C]" />
           <span>{label}</span>
         </>
       )}

@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
 import { AiraLogo } from "@/components/aira-logo";
 import { Button } from "@/components/ui/button";
@@ -53,30 +53,30 @@ export default function ElderQrLoginPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-bg-app flex flex-col items-center justify-center p-6 text-center">
-        <AiraLogo size="lg" animateHeartbeat={true} className="mb-4" />
-        <h1 className="text-xl font-bold text-text-primary">{tCommon("loading")}</h1>
-        <p className="text-sm text-text-secondary mt-1">{t("welcome")}</p>
+      <div className="min-h-screen bg-[#FFF0DF] flex flex-col items-center justify-center p-6 text-center">
+        <div className="cream-island-device p-8 max-w-xs w-full flex flex-col items-center">
+          <AiraLogo size="lg" animateHeartbeat={true} className="mb-4" />
+          <h1 className="text-xl font-bold text-[#FFF0DF]">{tCommon("loading")}</h1>
+          <p className="text-sm text-[#FFF0DF]/80 mt-1">{t("welcome")}</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-bg-app flex flex-col items-center justify-center p-6">
-      <Card className="max-w-md w-full p-8 text-center bg-surface border border-border shadow-md">
-        <div className="w-12 h-12 rounded-full bg-accent-crimson/15 text-accent-crimson flex items-center justify-center mx-auto mb-4">
+    <div className="min-h-screen bg-[#FFF0DF] flex flex-col items-center justify-center p-6">
+      <Card className="max-w-md w-full p-8 text-center border-[#292524]/12">
+        <div className="w-12 h-12 rounded-[12px] bg-[#FEE2E2] text-[#C62828] flex items-center justify-center mx-auto mb-4">
           <AlertCircle className="w-6 h-6" />
         </div>
-        <h1 className="text-xl font-bold text-text-primary mb-2">
+        <h1 className="text-xl font-bold text-[#292524] mb-2">
           {error || t("loginFailed")}
         </h1>
-        <p className="text-sm text-text-secondary mb-6 leading-relaxed">
+        <p className="text-sm text-[#57534E] mb-6 leading-relaxed">
           {t("scanQrPrompt")}
         </p>
-        <Link href={`/${locale}/login`}>
-          <Button className="w-full">
-            {t("backToLogin")}
-          </Button>
+        <Link href={`/${locale}/login?tab=elder`}>
+          <Button className="w-full">{t("backToLogin")}</Button>
         </Link>
       </Card>
     </div>

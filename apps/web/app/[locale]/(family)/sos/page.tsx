@@ -412,14 +412,18 @@ export default function SosManagementPage() {
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in">
+    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#78716C] mb-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#C62828]" />
+            <span>{locale === "hi" ? "आपातकालीन सुरक्षा व संपर्क" : "Emergency & Escalation"}</span>
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#292524] tracking-[-0.02em]">
             {t("pageTitle", { name: selectedElder.preferred_name || selectedElder.full_name })}
           </h1>
-          <p className="text-sm text-text-secondary mt-1">
+          <p className="text-sm text-[#57534E] mt-1">
             {t("pageSubtitle")}
           </p>
         </div>
@@ -429,10 +433,10 @@ export default function SosManagementPage() {
           <button
             type="button"
             onClick={handleToggleSirenTest}
-            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-sm shadow-xs transition-all ${
+            className={`inline-flex items-center justify-center gap-2 h-11 px-4 rounded-[12px] font-bold text-sm cream-transition ${
               isTestingSiren
-                ? "bg-red-700 text-white animate-pulse"
-                : "bg-surface border border-border text-text-primary hover:bg-surface-muted"
+                ? "bg-[#C62828] text-white animate-pulse"
+                : "bg-[#FFF0DF] border border-[#292524]/14 text-[#292524] hover:bg-[#F7E2CA]/60"
             }`}
             title={isTestingSiren ? t("stopSirenButton") : t("testSirenButton")}
           >

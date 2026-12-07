@@ -14,19 +14,22 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         disabled={disabled || isLoading}
         className={cn(
-          "inline-flex items-center justify-center font-bold transition-colors focus-visible:outline focus-visible:outline-3 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50 select-none",
-          // Variants
-          variant === "primary" && "bg-primary text-white hover:bg-opacity-95 shadow-soft",
-          variant === "secondary" && "bg-secondary text-white hover:bg-opacity-95 shadow-soft",
-          variant === "sos" && "bg-sos text-white hover:bg-opacity-95 shadow-lg",
-          variant === "warning" && "bg-warning-bg text-warning border border-warning hover:bg-opacity-80",
-          variant === "outline" && "border-2 border-border bg-surface text-text-main hover:bg-surface-soft",
-          variant === "ghost" && "text-text-main hover:bg-surface-soft",
+          "inline-flex items-center justify-center font-bold cream-transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C1917] disabled:pointer-events-none disabled:opacity-50 select-none active:scale-[0.98]",
+          // Variants: Charcoal primary, Hairline cream secondary/outline, Violet/SOS semantic
+          variant === "primary" && "bg-[#1C1917] text-[#FFF0DF] hover:bg-[#292524] border border-transparent",
+          variant === "secondary" &&
+            "bg-[#FFF0DF] text-[#292524] border border-[#292524]/15 hover:bg-[#F7E2CA]/60",
+          variant === "sos" && "bg-[#C62828] text-white hover:bg-[#B71C1C] shadow-glow-sos",
+          variant === "warning" &&
+            "bg-warning-bg text-warning border border-[#B45309]/25 hover:bg-[#FCE8C3]",
+          variant === "outline" &&
+            "bg-[#FFF0DF] text-[#292524] border border-[#292524]/15 hover:bg-[#F7E2CA]/60",
+          variant === "ghost" && "text-[#292524] hover:bg-[#292524]/[0.06]",
           // Sizes
-          size === "default" && "h-12 px-6 rounded-btn text-base",
-          size === "sm" && "h-10 px-4 rounded-btn text-sm",
-          size === "lg" && "h-14 px-8 rounded-btn text-lg",
-          size === "elder" && "h-16 px-8 rounded-btn text-xl min-h-[64px]",
+          size === "default" && "h-12 px-5 rounded-[12px] text-[15px]",
+          size === "sm" && "h-10 px-4 rounded-[12px] text-sm",
+          size === "lg" && "h-14 px-7 rounded-[12px] text-base",
+          size === "elder" && "h-16 px-8 rounded-[14px] text-xl min-h-[64px]",
           className
         )}
         {...props}

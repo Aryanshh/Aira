@@ -9,17 +9,19 @@ const config: Config = {
   theme: {
     extend: {
       fontSize: {
-        "3xs": ["0.625rem", { lineHeight: "0.75rem" }], // 10px
-        "2xs": ["0.6875rem", { lineHeight: "0.875rem" }], // 11px
+        "3xs": ["0.625rem", { lineHeight: "0.75rem" }],
+        "2xs": ["0.6875rem", { lineHeight: "0.875rem" }],
       },
       colors: {
         background: "var(--bg)",
         "bg-app": "var(--bg)",
         surface: {
           DEFAULT: "var(--surface)",
+          elevated: "var(--surface-elevated)",
           soft: "var(--surface-soft)",
           muted: "var(--surface-muted)",
         },
+        "surface-elevated": "var(--surface-elevated)",
         "surface-muted": "var(--surface-muted)",
         text: {
           DEFAULT: "var(--text)",
@@ -45,6 +47,8 @@ const config: Config = {
           bg: "var(--warning-bg)",
         },
         accent: {
+          lilac: "var(--accent-lilac)",
+          coral: "var(--accent-coral)",
           amber: "var(--accent-amber)",
           "amber-soft": "var(--accent-amber-soft)",
           emerald: "var(--accent-emerald)",
@@ -59,6 +63,12 @@ const config: Config = {
         "accent-green": "#15803D",
         "accent-crimson": "#C62828",
         "accent-blue": "var(--accent-blue)",
+        "accent-coral": "var(--accent-coral)",
+        "accent-lilac": "var(--accent-lilac)",
+        media: {
+          deep: "var(--media-deep)",
+          mid: "var(--media-mid)",
+        },
         sos: {
           DEFAULT: "var(--sos)",
           soft: "var(--sos-soft)",
@@ -67,20 +77,31 @@ const config: Config = {
         border: "var(--border)",
       },
       borderRadius: {
-        card: "20px",
-        btn: "16px",
-        input: "14px",
+        card: "16px",
+        btn: "12px",
+        input: "12px",
+        control: "8px",
       },
       fontFamily: {
-        sans: ["var(--font-nunito)", "var(--font-noto-sans-devanagari)", "sans-serif"],
+        sans: [
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "\"Segoe UI\"",
+          "var(--font-nunito)",
+          "var(--font-noto-sans-devanagari)",
+          "sans-serif",
+        ],
       },
       boxShadow: {
-        soft: "0 4px 16px rgba(120, 80, 60, 0.08)",
-        card: "0 6px 20px -2px rgba(90, 50, 30, 0.07), 0 2px 6px -1px rgba(90, 50, 30, 0.04)",
-        glow: "0 0 24px rgba(181, 71, 47, 0.25)",
-        "glow-sos": "0 0 30px rgba(198, 40, 40, 0.35)",
-        xs: "0 1px 2px rgba(0, 0, 0, 0.05)",
-        "2xs": "0 1px 1px rgba(0, 0, 0, 0.03)",
+        soft: "0 1px 2px rgba(41, 37, 36, 0.05)",
+        card: "0 2px 8px rgba(41, 37, 36, 0.04)",
+        device:
+          "0 20px 25px -5px rgba(48, 24, 96, 0.25), 0 8px 10px -6px rgba(48, 24, 96, 0.25)",
+        glow: "0 12px 28px rgba(48, 24, 96, 0.22)",
+        "glow-sos": "0 0 28px rgba(198, 40, 40, 0.35)",
+        xs: "0 1px 2px rgba(41, 37, 36, 0.05)",
+        "2xs": "0 1px 1px rgba(41, 37, 36, 0.03)",
       },
     },
   },

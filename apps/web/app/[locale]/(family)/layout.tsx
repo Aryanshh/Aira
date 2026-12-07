@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Activity, AlertTriangle, Calendar, Heart, LogOut, Pill, Settings, Users } from "lucide-react";
+import { Activity, AlertTriangle, LogOut, Pill, Settings, Users } from "lucide-react";
 
 import { ElderProvider } from "@/components/elder-context";
 import { ElderSwitcher } from "@/components/elder-switcher";
@@ -20,7 +20,6 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
   const t = useTranslations("nav");
   const locale = useLocale();
   const pathname = usePathname();
-  const router = useRouter();
 
   const navItems = [
     { href: `/${locale}/status`, label: t("status"), icon: Activity },
@@ -51,25 +50,27 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
 
   return (
     <ElderProvider>
-      <div className="min-h-screen min-h-[100dvh] bg-bg-app flex flex-col font-sans">
-        {/* Top Header with Safe Area Insets */}
-        <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-border shadow-2xs pt-[env(safe-area-inset-top,0px)]">
-          <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-            {/* Left: Brand + Elder Switcher */}
-            <div className="flex items-center gap-2 sm:gap-6 min-w-0">
-              <Link href={`/${locale}/status`} className="flex items-center gap-2 text-primary group shrink-0">
-                <AiraLogo size="sm" className="group-hover:scale-105 transition-transform shadow-xs" />
-                <span className="font-bold text-lg text-text-primary hidden sm:inline tracking-tight">
-                  AIRA Care
+      <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans">
+        {/* Edge-to-Edge Square-Cornered Sticky Navbar */}
+        <header className="sticky top-0 z-40 w-full bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/10 rounded-none pt-[env(safe-area-inset-top,0px)] animate-header-rise">
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-2 sm:gap-4">
+            {/* Left: Wordmark + Care Tag + Elder Switcher */}
+            <div className="flex items-center gap-2.5 sm:gap-5 min-w-0">
+              <Link href={`/${locale}/status`} className="flex items-center gap-2.5 group shrink-0">
+                <AiraLogo size="sm" className="group-hover:scale-105 cream-transition" />
+                <span className="font-bold text-lg text-[#292524] hidden sm:inline tracking-[-0.02em]">
+                  AIRA
+                </span>
+                <span className="hidden md:inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#292524]/[0.06] text-[#57534E] border border-[#292524]/10">
+                  Care
                 </span>
               </Link>
 
-              {/* Elder Switcher (ELD-2) */}
               <ElderSwitcher />
             </div>
 
-            {/* Right: Actions & Nav */}
-            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {/* Right: Live Pi Badge, Inbox, Language Pill, Sign Out */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               <DeviceLiveBadge />
               <NotificationInbox />
               <LanguageToggle />
@@ -78,15 +79,15 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
                 onClick={handleSignOut}
                 aria-label={t("signOut")}
                 title={t("signOut")}
-                className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors active:scale-95"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-[#292524]/10 bg-[#FFF0DF] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95"
               >
-                <LogOut className="w-5 h-5" />
+                <LogOut className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Desktop & Tablet Sub-Navigation: hidden on mobile */}
-          <nav className="max-w-6xl mx-auto px-4 sm:px-6 hidden sm:flex border-t border-border/50 gap-6">
+          {/* Desktop & Tablet Sub-Navigation */}
+          <nav className="max-w-6xl mx-auto px-4 sm:px-6 hidden sm:flex border-t border-[#292524]/[0.07] gap-6">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -94,10 +95,10 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex items-center gap-2 py-3 text-sm font-medium border-b-2 transition-colors ${
+                  className={`inline-flex items-center gap-2 py-3 text-sm font-semibold border-b-2 cream-transition ${
                     isActive
-                      ? "border-primary text-primary"
-                      : "border-transparent text-text-secondary hover:text-text-primary hover:border-border"
+                      ? "border-[#1C1917] text-[#292524] font-bold"
+                      : "border-transparent text-[#57534E] hover:text-[#292524] hover:border-[#292524]/25"
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -108,7 +109,7 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
           </nav>
         </header>
 
-        {/* Live SOS Alert Banner (SOS-3) */}
+        {/* Live SOS Alert Banner */}
         <SosLiveBanner />
 
         {/* Medicine Alarm Banner */}
@@ -117,14 +118,14 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
         {/* Low Stock / Restock Medicine Alert Banner */}
         <RestockAlertBanner />
 
-        {/* Main Content Area: with safe area bottom clearance */}
-        <main className="flex-1 max-w-6xl w-full mx-auto p-3.5 sm:p-6 md:p-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] sm:pb-8">
+        {/* Main Content */}
+        <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 py-5 sm:p-6 md:p-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] sm:pb-10">
           {children}
         </main>
 
-        {/* Mobile Bottom Navigation: Flat opaque bar with Safe Area Support */}
-        <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface border-t border-border shadow-[0_-4px_20px_rgba(43,38,35,0.08)] h-[calc(4rem+env(safe-area-inset-bottom,0px))] pb-[env(safe-area-inset-bottom,0px)]">
-          <div className="flex justify-around items-center h-16 px-1">
+        {/* Mobile Bottom Navigation */}
+        <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFF0DF]/95 backdrop-blur-md border-t border-[#292524]/12 h-[calc(4.25rem+env(safe-area-inset-bottom,0px))] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="flex justify-around items-center h-[4.25rem] px-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -132,14 +133,20 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-[11px] font-semibold transition-all active:scale-95 ${
-                    isActive ? "text-primary font-bold" : "text-text-secondary hover:text-text-primary"
+                  className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-[10px] font-semibold cream-transition active:scale-95 ${
+                    isActive ? "text-[#292524] font-bold" : "text-[#57534E]"
                   }`}
                 >
-                  <div className={`p-1.5 rounded-xl transition-colors ${isActive ? "bg-primary-soft text-primary border border-primary/25 shadow-xs" : ""}`}>
-                    <Icon className="w-5 h-5" />
+                  <div
+                    className={`px-3 py-1 rounded-full cream-transition ${
+                      isActive ? "bg-[#1C1917] text-[#FFF0DF]" : "bg-transparent"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
                   </div>
-                  <span className="mt-0.5 leading-tight tracking-tight truncate w-full text-center px-0.5 text-[10px] sm:text-[11px]">{item.label}</span>
+                  <span className="mt-0.5 leading-tight tracking-tight truncate w-full text-center px-0.5">
+                    {item.label}
+                  </span>
                 </Link>
               );
             })}

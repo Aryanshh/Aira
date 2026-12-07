@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Heart, QrCode, Shield, Sparkles, Users } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowLeft, Heart, QrCode, Shield, Sparkles, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,7 +16,6 @@ export default function LoginPage() {
   const t = useTranslations("auth");
   const tCommon = useTranslations("common");
   const locale = useLocale();
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [activeTab, setActiveTab] = React.useState<"team" | "elder">("team");
@@ -62,7 +61,6 @@ export default function LoginPage() {
         return;
       }
 
-      // Clear any prior cached elder data from localStorage
       if (typeof window !== "undefined") {
         try {
           localStorage.removeItem("aira_selected_elder_id");
@@ -74,7 +72,6 @@ export default function LoginPage() {
         }
       }
 
-      // Hard redirect to load fresh server session and cookies
       window.location.href = `/${locale}/status`;
     } catch {
       setTeamError(t("loginFailed"));
@@ -105,7 +102,6 @@ export default function LoginPage() {
         return;
       }
 
-      // Hard redirect to elder dashboard
       window.location.href = `/${locale}/elder`;
     } catch {
       setElderError(t("loginFailed"));
@@ -126,178 +122,200 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 md:p-8">
-      {/* Top Bar with Language Toggle */}
-      <header className="w-full max-w-md flex justify-between items-center mb-6">
-        <div className="flex items-center gap-3">
-          <AiraLogo size="md" className="shadow-xs" />
-          <div>
-            <h1 className="font-extrabold text-xl text-primary leading-tight">AIRA</h1>
-            <p className="text-xs text-text-muted">{tCommon("tagline")}</p>
+    <div className="min-h-screen bg-[#FFF0DF] text-[#292524] flex flex-col">
+      {/* Edge-to-Edge Transparent Top Bar */}
+      <header className="w-full border-b border-[#292524]/[0.08] bg-[#FFF0DF]/90 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex justify-between items-center gap-3">
+          <Link href={`/${locale}`} className="flex items-center gap-2.5 group">
+            <AiraLogo size="sm" className="group-hover:scale-105 cream-transition" />
+            <span className="font-bold text-lg tracking-tight text-[#292524]">AIRA</span>
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#292524]/[0.06] text-[#57534E]">
+              Care
+            </span>
+          </Link>
+
+          <div className="flex items-center gap-2.5">
+            <Link
+              href={`/${locale}`}
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#57534E] hover:text-[#292524] px-3 py-1.5 rounded-full cream-transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{locale === "hi" ? "होम" : "Overview"}</span>
+            </Link>
+            <LanguageToggle />
           </div>
         </div>
-        <LanguageToggle />
       </header>
 
-      {/* Main Login Card */}
-      <Card className="w-full max-w-md shadow-md">
-        <h2 className="text-2xl font-bold text-center mb-6">{t("loginTitle")}</h2>
+      <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8">
+        <div className="w-full max-w-md space-y-6">
+          {/* Editorial Display Intro */}
+          <div className="text-center space-y-2">
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-[1.1] text-[#292524]">
+              {t("loginTitle")}
+            </h1>
+            <p className="text-sm text-[#57534E]">{tCommon("tagline")}</p>
+          </div>
 
-        {/* Segmented Control for Sign-in Paths */}
-        <div className="grid grid-cols-2 p-1 bg-surface-soft rounded-btn mb-6" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "team"}
-            onClick={() => setActiveTab("team")}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-btn text-sm font-bold transition-all ${
-              activeTab === "team"
-                ? "bg-surface text-primary shadow-sm"
-                : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>{t("familyCaregiverTab")}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "elder"}
-            onClick={() => setActiveTab("elder")}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-btn text-sm font-bold transition-all ${
-              activeTab === "elder"
-                ? "bg-surface text-primary shadow-sm"
-                : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Shield className="w-4 h-4" />
-            <span>{t("elderTab")}</span>
-          </button>
+          {/* Main Flat Cream Card */}
+          <Card className="bg-[#FFF0DF] border-[#292524]/12 p-6 sm:p-7">
+            {/* Segmented Control */}
+            <div
+              className="grid grid-cols-2 p-1 bg-[#F7E2CA]/80 rounded-[12px] mb-6 border border-[#292524]/[0.07]"
+              role="tablist"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "team"}
+                onClick={() => setActiveTab("team")}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-[9px] text-sm font-bold cream-transition ${
+                  activeTab === "team"
+                    ? "bg-[#1C1917] text-[#FFF0DF]"
+                    : "text-[#57534E] hover:text-[#292524]"
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>{t("familyCaregiverTab")}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "elder"}
+                onClick={() => setActiveTab("elder")}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-[9px] text-sm font-bold cream-transition ${
+                  activeTab === "elder"
+                    ? "bg-[#1C1917] text-[#FFF0DF]"
+                    : "text-[#57534E] hover:text-[#292524]"
+                }`}
+              >
+                <Shield className="w-4 h-4" />
+                <span>{t("elderTab")}</span>
+              </button>
+            </div>
+
+            {activeTab === "team" ? (
+              <form onSubmit={handleTeamLogin} className="space-y-4">
+                {teamError && (
+                  <div className="p-3.5 bg-warning-bg text-warning rounded-[12px] text-sm font-semibold border border-[#B45309]/25">
+                    {teamError}
+                  </div>
+                )}
+
+                <Input
+                  label={t("emailLabel")}
+                  type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                />
+
+                <Input
+                  label={t("passwordLabel")}
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••"
+                />
+
+                <div className="flex flex-wrap justify-between items-center gap-2 text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={fillDemoCaregiver}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FFF7ED] text-[#292524] border border-[#292524]/10 hover:bg-[#F7E2CA] font-semibold cream-transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#FF6900]" />
+                    <span>{locale === "hi" ? "डेमो खाता भरें" : "Demo Caregiver"}</span>
+                  </button>
+                  <Link
+                    href={`/${locale}/forgot-password`}
+                    className="font-semibold text-[#57534E] hover:text-[#292524] hover:underline"
+                  >
+                    {t("forgotPassword")}
+                  </Link>
+                </div>
+
+                <Button type="submit" className="w-full" disabled={teamLoading}>
+                  {teamLoading ? tCommon("loading") : t("signInButton")}
+                </Button>
+
+                <div className="pt-3 text-center text-sm text-[#57534E]">
+                  {t("noAccount")}{" "}
+                  <Link href={`/${locale}/register`} className="font-bold text-[#292524] underline decoration-[#EFABFB] decoration-2 underline-offset-4">
+                    {t("registerButton")}
+                  </Link>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleElderLogin} className="space-y-4">
+                {elderError && (
+                  <div className="p-3.5 bg-warning-bg text-warning rounded-[12px] text-sm font-semibold border border-[#B45309]/25">
+                    {elderError}
+                  </div>
+                )}
+
+                <Input
+                  label={t("accessCodeLabel")}
+                  type="text"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  required
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value)}
+                  placeholder={t("accessCodePlaceholder")}
+                  className="uppercase tracking-wider text-center text-lg font-bold"
+                />
+
+                <Input
+                  label={t("pinLabel")}
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  placeholder="••••"
+                  className="text-center text-2xl tracking-[0.5em] font-bold clock-face"
+                />
+
+                <div className="flex justify-center text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={fillDemoElder}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF7ED] text-[#292524] border border-[#292524]/10 hover:bg-[#F7E2CA] font-semibold cream-transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#FF6900]" />
+                    <span>{locale === "hi" ? "डेमो बुजुर्ग (AIRA-7K3Q / 1234)" : "Demo Elder (AIRA-7K3Q / 1234)"}</span>
+                  </button>
+                </div>
+
+                <Button type="submit" size="elder" className="w-full" disabled={elderLoading}>
+                  {elderLoading ? tCommon("loading") : t("signInButton")}
+                </Button>
+
+                <div className="pt-4 border-t border-[#292524]/10 text-center">
+                  <div className="inline-flex items-center justify-center gap-2 text-[#57534E] text-sm font-medium">
+                    <QrCode className="w-4 h-4 text-[#FF6900]" />
+                    <span>{t("scanQrPrompt")}</span>
+                  </div>
+                </div>
+              </form>
+            )}
+          </Card>
+
+          <footer className="text-center text-xs text-[#78716C] leading-relaxed">
+            <p>{tCommon("disclaimer")}</p>
+          </footer>
         </div>
-
-        {/* Family & Caregiver Login Form */}
-        {activeTab === "team" ? (
-          <form onSubmit={handleTeamLogin} className="space-y-4">
-            {teamError && (
-              <div className="p-3.5 bg-warning-bg text-warning rounded-input text-sm font-semibold border border-warning">
-                {teamError}
-              </div>
-            )}
-
-            <Input
-              label={t("emailLabel")}
-              type="email"
-              inputMode="email"
-              autoCapitalize="none"
-              autoCorrect="off"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-            />
-
-            <Input
-              label={t("passwordLabel")}
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••••"
-            />
-
-            <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
-              <button
-                type="button"
-                onClick={fillDemoCaregiver}
-                className="inline-flex items-center gap-1 text-primary hover:underline font-semibold"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{locale === "hi" ? "डेमो खाता भरें" : "Quick Fill Demo Account"}</span>
-              </button>
-              <Link
-                href={`/${locale}/forgot-password`}
-                className="font-semibold text-text-muted hover:underline"
-              >
-                {t("forgotPassword")}
-              </Link>
-            </div>
-
-            <Button type="submit" className="w-full font-bold" disabled={teamLoading}>
-              {teamLoading ? tCommon("loading") : t("signInButton")}
-            </Button>
-
-            <div className="pt-4 text-center text-sm text-text-muted">
-              {t("noAccount")}{" "}
-              <Link href={`/${locale}/register`} className="font-bold text-primary hover:underline">
-                {t("registerButton")}
-              </Link>
-            </div>
-          </form>
-        ) : (
-          /* Elder Sign-in Form */
-          <form onSubmit={handleElderLogin} className="space-y-4">
-            {elderError && (
-              <div className="p-3.5 bg-warning-bg text-warning rounded-input text-sm font-semibold border border-warning">
-                {elderError}
-              </div>
-            )}
-
-            <Input
-              label={t("accessCodeLabel")}
-              type="text"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck={false}
-              required
-              value={accessCode}
-              onChange={(e) => setAccessCode(e.target.value)}
-              placeholder={t("accessCodePlaceholder")}
-              className="uppercase tracking-wider text-center text-lg font-bold"
-            />
-
-            <Input
-              label={t("pinLabel")}
-              type="password"
-              inputMode="numeric"
-              maxLength={4}
-              required
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="••••"
-              className="text-center text-2xl tracking-[0.5em] font-bold"
-            />
-
-            <div className="flex justify-center text-xs">
-              <button
-                type="button"
-                onClick={fillDemoElder}
-                className="inline-flex items-center gap-1 text-primary hover:underline font-semibold"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{locale === "hi" ? "डेमो बुजुर्ग भरें (AIRA-7K3Q / 1234)" : "Quick Fill Demo Elder (AIRA-7K3Q / 1234)"}</span>
-              </button>
-            </div>
-
-            <Button type="submit" size="elder" className="w-full mt-2 font-bold" disabled={elderLoading}>
-              {elderLoading ? tCommon("loading") : t("signInButton")}
-            </Button>
-
-            <div className="pt-4 border-t border-border text-center space-y-2">
-              <div className="flex items-center justify-center gap-2 text-text-muted text-sm">
-                <QrCode className="w-5 h-5 text-primary" />
-                <span>{t("scanQrPrompt")}</span>
-              </div>
-            </div>
-          </form>
-        )}
-      </Card>
-
-      {/* Medical Disclaimer Note (MED-9) */}
-      <footer className="w-full max-w-md mt-6 text-center text-xs text-text-muted">
-        <p>{tCommon("disclaimer")}</p>
-      </footer>
+      </div>
     </div>
   );
 }
