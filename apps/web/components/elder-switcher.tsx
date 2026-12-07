@@ -57,19 +57,19 @@ export function ElderSwitcher() {
 
   return (
     <>
-      <div className="relative inline-flex items-center gap-1.5" ref={dropdownRef}>
+      <div className="relative inline-flex items-center gap-1 sm:gap-1.5 min-w-0" ref={dropdownRef}>
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-full bg-[#FFF0DF] border border-[#292524]/12 hover:bg-[#F7E2CA]/60 focus:outline-none focus:ring-2 focus:ring-[#1C1917]/15 cream-transition text-sm font-bold text-[#292524]"
+          className="inline-flex items-center gap-1.5 sm:gap-2 px-2 h-8 sm:h-9 sm:px-3.5 rounded-full bg-[#FFF0DF] border border-[#292524]/12 hover:bg-[#F7E2CA]/60 focus:outline-none focus:ring-2 focus:ring-[#1C1917]/15 cream-transition text-xs sm:text-sm font-bold text-[#292524] min-w-0"
           aria-haspopup="true"
           aria-expanded={isOpen}
         >
-          <div className="w-6 h-6 rounded-full bg-[#1C1917] text-[#FFF0DF] flex items-center justify-center text-xs font-bold shrink-0">
+          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#1C1917] text-[#FFF0DF] flex items-center justify-center text-[11px] sm:text-xs font-bold shrink-0">
             {displayName.charAt(0).toUpperCase()}
           </div>
-          <span className="truncate max-w-[95px] sm:max-w-[180px] text-xs sm:text-sm">{displayName}</span>
-          <ChevronDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#57534E] shrink-0" />
+          <span className="truncate max-w-[74px] min-[400px]:max-w-[105px] sm:max-w-[180px]">{displayName}</span>
+          <ChevronDown className="w-3.5 h-3.5 text-[#57534E] shrink-0" />
         </button>
 
         {selectedElder && (
@@ -78,7 +78,7 @@ export function ElderSwitcher() {
             onClick={(e) => handleOpenEdit(e, selectedElder)}
             title={t("editProfile")}
             aria-label={t("editProfile")}
-            className="p-2 rounded-full bg-[#FFF0DF] border border-[#292524]/12 text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95"
+            className="w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full bg-[#FFF0DF] border border-[#292524]/12 text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95 shrink-0"
           >
             <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>

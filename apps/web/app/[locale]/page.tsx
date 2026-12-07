@@ -78,20 +78,20 @@ export default function CreamIslandLandingPage() {
 
   return (
     <div className="min-h-screen bg-[#FFF0DF] text-[#292524] flex flex-col overflow-x-hidden">
-      {/* Edge-to-Edge Transparent Sticky Navbar (0px outer corners, 1px hairline on scroll feel) */}
-      <header className="sticky top-0 z-40 w-full bg-[#FFF0DF]/90 backdrop-blur-md border-b border-[#292524]/[0.07] animate-header-rise">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 h-20 sm:h-24 flex items-center justify-between gap-4">
+      {/* Edge-to-Edge Transparent Sticky Navbar (0px outer corners, 1px hairline) */}
+      <header className="sticky top-0 z-40 w-full bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/[0.07] animate-header-rise">
+        <div className="max-w-6xl mx-auto px-3 sm:px-8 h-16 sm:h-24 flex items-center justify-between gap-2 sm:gap-4">
           {/* Far Left: Brand + Version Tag */}
-          <Link href={`/${locale}`} className="flex items-center gap-3 group shrink-0">
+          <Link href={`/${locale}`} className="flex items-center gap-2 sm:gap-3 group shrink-0">
             <AiraLogo size="sm" className="group-hover:scale-105 cream-transition" />
-            <span className="font-bold text-xl tracking-tight text-[#292524]">AIRA</span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#292524]/[0.06] text-[#57534E] border border-[#292524]/10">
+            <span className="font-bold text-lg sm:text-xl tracking-tight text-[#292524]">AIRA</span>
+            <span className="hidden min-[400px]:inline-block px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-[#292524]/[0.06] text-[#57534E] border border-[#292524]/10">
               Care v1.0
             </span>
           </Link>
 
           {/* Center-Right Links & Right CTA Pill */}
-          <div className="flex items-center gap-3 sm:gap-6">
+          <div className="flex items-center gap-1.5 sm:gap-6 shrink-0">
             <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-[#57534E]">
               <Link href={`/${locale}/login`} className="hover:text-[#292524] cream-transition">
                 {isHi ? "परिवार लॉगिन" : "Caregiver Portal"}
@@ -105,10 +105,10 @@ export default function CreamIslandLandingPage() {
 
             <Link
               href={`/${locale}/login`}
-              className="inline-flex items-center gap-2 h-10 px-4 sm:px-5 rounded-full bg-[#FFF0DF] text-[#292524] text-sm font-bold border border-[#292524]/12 hover:bg-[#F7E2CA]/70 cream-transition shrink-0"
+              className="inline-flex items-center gap-1.5 h-8 sm:h-10 px-3 sm:px-5 rounded-full bg-[#FFF0DF] text-[#292524] text-xs sm:text-sm font-bold border border-[#292524]/12 hover:bg-[#F7E2CA]/70 cream-transition shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#FF6900]" />
-              <span>{isHi ? "ऐप खोलें" : "Open App"}</span>
+              <span>{isHi ? "खोलें" : "Open App"}</span>
             </Link>
           </div>
         </div>
@@ -117,9 +117,9 @@ export default function CreamIslandLandingPage() {
       {/* Main Content */}
       <main className="flex-1">
         {/* Hero Composition */}
-        <section className="max-w-5xl mx-auto px-4 sm:px-8 pt-10 sm:pt-16 pb-10 text-center">
+        <section className="max-w-5xl mx-auto px-4 sm:px-8 pt-8 sm:pt-16 pb-8 sm:pb-10 text-center">
           {/* Oversized 2-Line Tight Display Headline with Coral/Lilac Highlight */}
-          <h1 className="max-w-4xl mx-auto text-5xl sm:text-7xl md:text-[84px] font-bold tracking-[-0.03em] leading-[1.02] text-[#292524]">
+          <h1 className="max-w-4xl mx-auto text-[40px] min-[390px]:text-[46px] sm:text-7xl md:text-[84px] font-bold tracking-[-0.03em] leading-[1.03] text-[#292524]">
             {isHi ? (
               <>
                 देखभाल जो <span className="cream-highlight">सुनती है</span>
@@ -176,11 +176,11 @@ export default function CreamIslandLandingPage() {
               }}
             />
 
-            <div className="relative cream-island-device p-5 sm:p-8 md:p-10 text-left min-h-[400px] sm:min-h-[450px] flex flex-col justify-between">
+            <div className="relative cream-island-device p-4 sm:p-8 md:p-10 text-left min-h-[340px] sm:min-h-[450px] flex flex-col justify-between">
               {/* Top Glass Lock / Live Pill */}
-              <div className="flex items-center justify-between gap-3">
-                <div className="glass-island inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#FFF0DF]">
-                  <Lock className="w-3.5 h-3.5 text-[#EFABFB]" />
+              <div className="flex items-center justify-between gap-2 sm:gap-3">
+                <div className="glass-island inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-[#FFF0DF]">
+                  <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#EFABFB]" />
                   <span>{isHi ? "AIRA लाइव नोड" : "AIRA Pi Hardware Live"}</span>
                   <span className="w-2 h-2 rounded-full bg-[#52F5A5] animate-pulse" />
                 </div>
@@ -191,12 +191,12 @@ export default function CreamIslandLandingPage() {
               </div>
 
               {/* Center Device Telemetry: Date, Oversized Digital Clock, Expressive Eyes & Status */}
-              <div className="my-8 sm:my-10 flex flex-col items-center text-center">
-                <p className="text-xs sm:text-sm uppercase tracking-[0.18em] text-[#FFF0DF]/75 font-semibold">
+              <div className="my-6 sm:my-10 flex flex-col items-center text-center">
+                <p className="text-[11px] sm:text-sm uppercase tracking-[0.16em] text-[#FFF0DF]/75 font-semibold">
                   {nowDate}
                 </p>
 
-                <div className="clock-face text-6xl sm:text-7xl md:text-[88px] font-bold text-[#FFF0DF] leading-none mt-2">
+                <div className="clock-face text-5xl sm:text-7xl md:text-[88px] font-bold text-[#FFF0DF] leading-none mt-2">
                   {nowTime}
                 </div>
 

@@ -75,7 +75,7 @@ export default async function LocaleLayout({
           Skip to content
         </a>
         <NextIntlClientProvider messages={messages}>
-          <div id="main-content" className="min-h-screen flex flex-col">
+          <div id="main-content" className="min-h-screen flex flex-col overflow-x-hidden">
             {children}
           </div>
         </NextIntlClientProvider>

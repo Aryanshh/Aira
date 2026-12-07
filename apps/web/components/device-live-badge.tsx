@@ -50,6 +50,13 @@ export function DeviceLiveBadge() {
   if (!elderId) return null;
 
   const isLive = Boolean(status?.is_live);
+  const shortLabel = isLive
+    ? locale === "hi"
+      ? "लाइव"
+      : "Live"
+    : locale === "hi"
+    ? "ऑफ़"
+    : "Off";
   const label = isLive
     ? locale === "hi"
       ? "AIRA लाइव"
@@ -73,7 +80,7 @@ export function DeviceLiveBadge() {
   return (
     <div
       title={tooltip}
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border cream-transition ${
+      className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 h-8 sm:h-9 rounded-full text-[11px] sm:text-xs font-bold border cream-transition shrink-0 ${
         isLive
           ? "bg-[#1C1917] text-[#FFF0DF] border-[#1C1917]"
           : "bg-[#FFF0DF] text-[#57534E] border-[#292524]/12"
@@ -83,12 +90,14 @@ export function DeviceLiveBadge() {
         <>
           <span className="w-2 h-2 rounded-full bg-[#52F5A5] animate-pulse shrink-0" />
           <Cpu className="w-3.5 h-3.5 shrink-0 hidden md:inline text-[#EFABFB]" />
-          <span>{label}</span>
+          <span className="sm:hidden">{shortLabel}</span>
+          <span className="hidden sm:inline">{label}</span>
         </>
       ) : (
         <>
           <WifiOff className="w-3 h-3 shrink-0 text-[#78716C]" />
-          <span>{label}</span>
+          <span className="sm:hidden">{shortLabel}</span>
+          <span className="hidden sm:inline">{label}</span>
         </>
       )}
     </div>

@@ -241,20 +241,20 @@ export default function MedicinesListPage() {
         </div>
 
         {canManage && (
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setShowPrescriptionModal(true)}
-              className="inline-flex items-center gap-2 h-11 px-4 rounded-[12px] bg-[#FFF0DF] border border-[#292524]/14 text-[#292524] hover:bg-[#F7E2CA]/60 font-bold text-xs sm:text-sm cream-transition active:scale-[0.98]"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 h-11 px-3 sm:px-4 rounded-[12px] bg-[#FFF0DF] border border-[#292524]/14 text-[#292524] hover:bg-[#F7E2CA]/60 font-bold text-xs sm:text-sm cream-transition active:scale-[0.98]"
             >
-              <Sparkles className="w-4 h-4 text-[#FF6900]" />
-              <span>{t("uploadPrescriptionButton")}</span>
+              <Sparkles className="w-4 h-4 text-[#FF6900] shrink-0" />
+              <span className="truncate">{t("uploadPrescriptionButton")}</span>
             </button>
 
-            <Link href={`/${locale}/medicines/new`}>
-              <Button className="flex items-center gap-2 h-11 font-bold">
-                <Plus className="w-4 h-4" />
-                <span>{t("addMedicineButton")}</span>
+            <Link href={`/${locale}/medicines/new`} className="w-full sm:w-auto">
+              <Button className="w-full sm:w-auto flex items-center justify-center gap-1.5 sm:gap-2 h-11 px-3 sm:px-5 font-bold text-xs sm:text-sm">
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="truncate">{t("addMedicineButton")}</span>
               </Button>
             </Link>
           </div>

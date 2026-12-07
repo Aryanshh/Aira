@@ -50,13 +50,13 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
 
   return (
     <ElderProvider>
-      <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans">
+      <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans overflow-x-hidden">
         {/* Edge-to-Edge Square-Cornered Sticky Navbar */}
         <header className="sticky top-0 z-40 w-full bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/10 rounded-none pt-[env(safe-area-inset-top,0px)] animate-header-rise">
-          <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-2 sm:gap-4">
+          <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-14 sm:h-[72px] flex items-center justify-between gap-1.5 sm:gap-4">
             {/* Left: Wordmark + Care Tag + Elder Switcher */}
-            <div className="flex items-center gap-2.5 sm:gap-5 min-w-0">
-              <Link href={`/${locale}/status`} className="flex items-center gap-2.5 group shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-5 min-w-0">
+              <Link href={`/${locale}/status`} className="flex items-center gap-2 group shrink-0">
                 <AiraLogo size="sm" className="group-hover:scale-105 cream-transition" />
                 <span className="font-bold text-lg text-[#292524] hidden sm:inline tracking-[-0.02em]">
                   AIRA
@@ -70,7 +70,7 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
             </div>
 
             {/* Right: Live Pi Badge, Inbox, Language Pill, Sign Out */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
               <DeviceLiveBadge />
               <NotificationInbox />
               <LanguageToggle />
@@ -79,9 +79,9 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
                 onClick={handleSignOut}
                 aria-label={t("signOut")}
                 title={t("signOut")}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-[#292524]/10 bg-[#FFF0DF] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95"
+                className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#292524]/12 bg-[#FFF0DF] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95 shrink-0"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
             </div>
           </div>

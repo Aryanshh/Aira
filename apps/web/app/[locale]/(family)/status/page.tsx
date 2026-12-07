@@ -259,11 +259,11 @@ export default function StatusDashboardPage() {
                 }}
               />
 
-              <div className="relative cream-island-device p-5 sm:p-8">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+              <div className="relative cream-island-device p-4 sm:p-8">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6">
                   {/* Left: Adherence Ring & Headline */}
-                  <div className="flex items-center gap-5 sm:gap-7 w-full sm:w-auto min-w-0">
-                    <div className="relative w-24 h-24 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
+                  <div className="flex items-center gap-4 sm:gap-7 w-full sm:w-auto min-w-0">
+                    <div className="relative w-20 h-20 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
                       <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
                         <circle
                           cx="60"

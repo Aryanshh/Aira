@@ -21,11 +21,18 @@ export function LanguageToggle() {
       variant="outline"
       size="sm"
       onClick={toggleLanguage}
-      className="font-bold text-xs sm:text-sm px-2.5 sm:px-3.5 h-9 rounded-full border-[#292524]/12 bg-[#FFF0DF] text-[#292524] hover:bg-[#F7E2CA]/60 flex items-center gap-1.5"
+      className="font-bold text-[11px] sm:text-sm px-2.5 sm:px-3.5 h-8 sm:h-9 rounded-full border-[#292524]/12 bg-[#FFF0DF] text-[#292524] hover:bg-[#F7E2CA]/60 flex items-center gap-1 shrink-0"
       aria-label="Toggle language between English and Hindi"
     >
-      <span>🌐</span>
-      <span>{locale === "en" ? "हिन्दी" : "EN"}</span>
+      <span className="hidden sm:inline">🌐</span>
+      {locale === "en" ? (
+        <>
+          <span className="sm:hidden">हिं</span>
+          <span className="hidden sm:inline">हिन्दी</span>
+        </>
+      ) : (
+        <span>EN</span>
+      )}
     </Button>
   );
 }

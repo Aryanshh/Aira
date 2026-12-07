@@ -116,11 +116,11 @@ export function NotificationInbox() {
         }}
         aria-label={t("inboxTitle")}
         title={t("inboxTitle")}
-        className="relative p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors"
+        className="relative w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full border border-[#292524]/12 bg-[#FFF0DF] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition shrink-0"
       >
-        <Bell className="w-5 h-5" />
+        <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emergency text-[10px] font-bold text-white shadow-xs">
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF6900] text-[10px] font-bold text-white">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -128,9 +128,9 @@ export function NotificationInbox() {
 
       {/* Dropdown Menu with Responsive Sizing */}
       {isOpen && (
-        <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-16 sm:top-full mt-2 sm:w-96 rounded-2xl bg-surface border border-border shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
+        <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-14 sm:top-full mt-2 sm:w-96 rounded-[16px] bg-[#FFF0DF] border border-[#292524]/12 shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
           {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b border-border bg-bg-app">
+          <div className="flex items-center justify-between p-4 border-b border-[#292524]/10 bg-[#FFF6EC]">
             <div className="flex items-center gap-2">
               <h3 className="font-bold text-sm text-text-primary">{t("inboxTitle")}</h3>
               {unreadCount > 0 && (

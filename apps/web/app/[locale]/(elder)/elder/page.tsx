@@ -615,26 +615,26 @@ export default function ElderSimpleViewPage() {
   const takenDosesCount = doses.filter((d) => d.status === "taken").length;
 
   return (
-    <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans select-none pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
+    <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans select-none overflow-x-hidden pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
       {/* Edge-to-Edge Cream Sticky Header */}
-      <header className="sticky top-0 z-30 bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/10 px-3 sm:px-8 py-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] animate-header-rise">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+      <header className="sticky top-0 z-30 bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/10 px-2.5 sm:px-8 py-2.5 sm:py-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] animate-header-rise">
+        <div className="max-w-4xl mx-auto flex items-center justify-between gap-1.5 sm:gap-4">
           {/* Brand & Greeting */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <AiraLogo size="md" className="shrink-0" />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <AiraLogo size="sm" className="shrink-0 sm:w-10 sm:h-10" />
             <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-bold tracking-tight text-[#292524] truncate">
+              <h1 className="text-sm min-[390px]:text-base sm:text-xl font-bold tracking-tight text-[#292524] truncate">
                 {t("greeting")},{" "}
                 <span className="cream-highlight">
                   {profile?.preferred_name || profile?.full_name || "Care"}
                 </span>
               </h1>
-              <p className="text-[11px] sm:text-sm font-medium text-[#57534E] truncate">{currentDate}</p>
+              <p className="text-[10px] sm:text-sm font-medium text-[#57534E] truncate">{currentDate}</p>
             </div>
           </div>
 
           {/* Accessibility Controls: Text Size & Language */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             {!isOnline && (
               <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFF7ED] text-[#8A5A00] border border-[#FF6900]/25 text-xs font-bold">
                 <WifiOff className="w-4 h-4 text-[#FF6900]" />
@@ -647,7 +647,7 @@ export default function ElderSimpleViewPage() {
               <button
                 type="button"
                 onClick={() => handleChangeTextSize(0)}
-                className={`px-2 py-1 sm:px-2.5 rounded-[7px] text-xs font-bold cream-transition ${
+                className={`px-1.5 py-1 sm:px-2.5 rounded-[7px] text-[11px] sm:text-xs font-bold cream-transition ${
                   textSize === 0 ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
                 title="Normal text"
@@ -657,7 +657,7 @@ export default function ElderSimpleViewPage() {
               <button
                 type="button"
                 onClick={() => handleChangeTextSize(1)}
-                className={`px-2 py-1 sm:px-2.5 rounded-[7px] text-xs sm:text-sm font-bold cream-transition ${
+                className={`px-1.5 py-1 sm:px-2.5 rounded-[7px] text-[11px] sm:text-sm font-bold cream-transition ${
                   textSize === 1 ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
                 title="Large text"
@@ -667,7 +667,7 @@ export default function ElderSimpleViewPage() {
               <button
                 type="button"
                 onClick={() => handleChangeTextSize(2)}
-                className={`px-2 py-1 sm:px-2.5 rounded-[7px] text-xs sm:text-base font-bold cream-transition ${
+                className={`px-1.5 py-1 sm:px-2.5 rounded-[7px] text-[11px] sm:text-base font-bold cream-transition ${
                   textSize === 2 ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
                 title="Extra large text"
@@ -677,20 +677,21 @@ export default function ElderSimpleViewPage() {
             </div>
 
             {/* Language Toggle */}
-            <div className="flex items-center bg-[#F7E2CA]/80 rounded-[10px] p-0.5 sm:p-1 border border-[#292524]/10 text-xs font-bold">
+            <div className="flex items-center bg-[#F7E2CA]/80 rounded-[10px] p-0.5 sm:p-1 border border-[#292524]/10 text-[11px] sm:text-xs font-bold">
               <button
                 type="button"
                 onClick={() => handleSwitchLanguage("hi")}
-                className={`px-2 py-1 sm:px-2.5 rounded-[7px] cream-transition ${
+                className={`px-1.5 py-1 sm:px-2.5 rounded-[7px] cream-transition ${
                   locale === "hi" ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
               >
-                हिन्दी
+                <span className="sm:hidden">हिं</span>
+                <span className="hidden sm:inline">हिन्दी</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSwitchLanguage("en")}
-                className={`px-2 py-1 sm:px-2.5 rounded-[7px] cream-transition ${
+                className={`px-1.5 py-1 sm:px-2.5 rounded-[7px] cream-transition ${
                   locale === "en" ? "bg-[#1C1917] text-[#FFF0DF]" : "text-[#57534E] hover:text-[#292524]"
                 }`}
               >
@@ -703,9 +704,9 @@ export default function ElderSimpleViewPage() {
               type="button"
               onClick={handleSignOut}
               title={t("signOut")}
-              className="p-2 rounded-full border border-[#292524]/10 text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95"
+              className="w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full border border-[#292524]/10 text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95 shrink-0"
             >
-              <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
+              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
         </div>
