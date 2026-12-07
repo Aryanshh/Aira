@@ -209,15 +209,27 @@ export function useLiveSync(
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         lastPollAt = Date.now();
+        ensureSharedConnections();
         onSyncRef.current();
       }
     };
+    const handleWakeup = () => {
+      lastPollAt = Date.now();
+      ensureSharedConnections();
+      onSyncRef.current();
+    };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleWakeup);
+    window.addEventListener("pageshow", handleWakeup);
+    window.addEventListener("online", handleWakeup);
 
     return () => {
       listeners.delete(handler);
       clearInterval(pollTimer);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleWakeup);
+      window.removeEventListener("pageshow", handleWakeup);
+      window.removeEventListener("online", handleWakeup);
       if (listeners.size === 0) {
         if (sharedEventSource) {
           sharedEventSource.close();

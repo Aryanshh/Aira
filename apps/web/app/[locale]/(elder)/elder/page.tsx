@@ -195,7 +195,7 @@ export default function ElderSimpleViewPage() {
   // Register PWA Service Worker (ELD-V5)
   React.useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {
         // Soft fail
       });
     }

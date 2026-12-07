@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { locales } from "@/i18n/request";
+import { getServerBuildId } from "@/lib/build-version";
+import { AppAutoUpdater } from "@/components/app-auto-updater";
 import "../globals.css";
 
 const nunito = Nunito({
@@ -64,10 +66,12 @@ export default async function LocaleLayout({
   }
 
   const messages = await getMessages();
+  const buildId = getServerBuildId();
 
   return (
     <html lang={locale} className={`${nunito.variable} ${notoSansDevanagari.variable}`}>
       <body className="font-sans antialiased bg-background text-text-main min-h-screen">
+        <AppAutoUpdater initialBuildId={buildId} />
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-white focus:rounded-btn"
