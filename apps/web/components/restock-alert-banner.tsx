@@ -100,17 +100,17 @@ export function RestockAlertBanner() {
   };
 
   return (
-    <div className="bg-[#FFF7ED] border-b border-[#FF6900]/25 text-[#292524]">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+    <div className="bg-white border-b border-[#EADBCF]/35 text-[#2B2623]">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-          <div className="p-1.5 rounded-[8px] bg-[#FFEDD4] text-[#FF6900] shrink-0 mt-0.5 sm:mt-0 border border-[#FF6900]/20">
+          <div className="w-8 h-8 rounded-full bg-[#C62828]/10 text-[#C62828] flex items-center justify-center shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div className="text-xs sm:text-sm min-w-0">
-            <span className="font-bold text-[#292524]">
+            <span className="font-extrabold text-[#2B2623]">
               {locale === "hi" ? "दवाई रीस्टॉक अलर्ट:" : "Medicine Restock Alert:"}
             </span>{" "}
-            <span className="font-medium text-[#57534E]">
+            <span className="font-semibold text-[#6B5F58]">
               {lowStockMeds
                 .map((m) => {
                   const name = m.strength ? `${m.name} ${m.strength}` : m.name;
@@ -122,7 +122,7 @@ export function RestockAlertBanner() {
                 .join(" • ")}
             </span>
             {orderNotice && (
-              <p className="text-xs font-bold text-[#15803D] flex items-center gap-1 mt-1">
+              <p className="text-xs font-extrabold text-[#B5472F] flex items-center gap-1 mt-1">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{orderNotice}</span>
               </p>
@@ -135,9 +135,9 @@ export function RestockAlertBanner() {
             type="button"
             onClick={handleOrderVasundhra}
             disabled={ordering}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1C1917] text-[#FFF0DF] hover:bg-[#292524] disabled:opacity-60 text-xs font-bold cream-transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#C62828] text-white hover:bg-[#B71C1C] disabled:opacity-60 text-xs font-extrabold medical-transition"
           >
-            <MessageSquare className="w-3.5 h-3.5 text-[#EFABFB]" />
+            <MessageSquare className="w-3.5 h-3.5" />
             <span>
               {ordering
                 ? locale === "hi"
@@ -153,14 +153,14 @@ export function RestockAlertBanner() {
             href={`https://wa.me/?text=${whatsappText}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#25D366] text-white hover:bg-[#128C7E] text-xs font-bold cream-transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#B5472F] text-white hover:bg-[#983823] text-xs font-extrabold medical-transition"
           >
             <span>WhatsApp</span>
           </a>
 
           <Link
             href={`/${locale}/medicines`}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-[#FFF0DF] border border-[#292524]/15 text-[#292524] hover:bg-[#F7E2CA]/60 text-xs font-bold cream-transition"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-[#EADBCF]/50 text-[#2B2623] hover:bg-[#FFF8F1] text-xs font-bold medical-transition"
           >
             <Package className="w-3.5 h-3.5" />
             <span>{locale === "hi" ? "स्टॉक देखें" : "View Stock"}</span>

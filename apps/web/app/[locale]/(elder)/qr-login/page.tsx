@@ -53,26 +53,26 @@ export default function ElderQrLoginPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#FFF0DF] flex flex-col items-center justify-center p-6 text-center">
-        <div className="cream-island-device p-8 max-w-xs w-full flex flex-col items-center">
+      <div className="min-h-screen bg-[#FFF8F1] flex flex-col items-center justify-center p-6 text-center">
+        <div className="medical-hero-card p-8 max-w-xs w-full flex flex-col items-center">
           <AiraLogo size="lg" animateHeartbeat={true} className="mb-4" />
-          <h1 className="text-xl font-bold text-[#FFF0DF]">{tCommon("loading")}</h1>
-          <p className="text-sm text-[#FFF0DF]/80 mt-1">{t("welcome")}</p>
+          <h1 className="text-xl font-black text-[#2B2623]">{tCommon("loading")}</h1>
+          <p className="text-sm font-medium text-[#6B5F58] mt-1">{t("welcome")}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#FFF0DF] flex flex-col items-center justify-center p-6">
-      <Card className="max-w-md w-full p-8 text-center border-[#292524]/12">
-        <div className="w-12 h-12 rounded-[12px] bg-[#FEE2E2] text-[#C62828] flex items-center justify-center mx-auto mb-4">
+    <div className="min-h-screen bg-[#FFF8F1] flex flex-col items-center justify-center p-6">
+      <Card className="max-w-md w-full rounded-[36px] p-8 text-center border-[#EADBCF]/35">
+        <div className="w-12 h-12 rounded-full bg-[#C62828]/10 text-[#C62828] flex items-center justify-center mx-auto mb-4">
           <AlertCircle className="w-6 h-6" />
         </div>
-        <h1 className="text-xl font-bold text-[#292524] mb-2">
+        <h1 className="text-xl font-black text-[#2B2623] mb-2">
           {error || t("loginFailed")}
         </h1>
-        <p className="text-sm text-[#57534E] mb-6 leading-relaxed">
+        <p className="text-sm font-medium text-[#6B5F58] mb-6 leading-relaxed">
           {t("scanQrPrompt")}
         </p>
         <Link href={`/${locale}/login?tab=elder`}>

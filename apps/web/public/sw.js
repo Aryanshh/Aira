@@ -1,5 +1,5 @@
 // AIRA Care Service Worker (Auto-Updating PWA & Offline Resilience)
-const CACHE_NAME = "aira-care-v2";
+const CACHE_NAME = "aira-care-v6";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/favicon.ico",

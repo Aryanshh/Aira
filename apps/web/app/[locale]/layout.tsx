@@ -12,7 +12,7 @@ const nunito = Nunito({
   subsets: ["latin"],
   variable: "--font-nunito",
   display: "swap",
-  weight: ["400", "600", "700", "800"],
+  weight: ["400", "500", "600", "700", "800", "900"],
 });
 
 const notoSansDevanagari = Noto_Sans_Devanagari({
@@ -28,7 +28,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#FFF0DF",
+  themeColor: "#B5472F",
 };
 
 export const metadata: Metadata = {

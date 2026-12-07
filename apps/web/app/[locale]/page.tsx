@@ -8,22 +8,20 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
-  Clock,
+  Check,
   Eye,
   Heart,
   Languages,
-  Lock,
   Mic,
   Package,
   Pill,
   Shield,
-  Sparkles,
   Wifi,
 } from "lucide-react";
 import { AiraLogo } from "@/components/aira-logo";
 import { LanguageToggle } from "@/components/language-toggle";
 
-export default function CreamIslandLandingPage() {
+export default function MedicalOverviewLandingPage() {
   const locale = useLocale();
   const tCommon = useTranslations("common");
   const isHi = locale === "hi";
@@ -54,72 +52,64 @@ export default function CreamIslandLandingPage() {
     return () => clearInterval(id);
   }, [isHi]);
 
-  const featureMarks = isHi
+  const capabilityFeed = isHi
     ? [
-        { icon: Mic, line1: "हैंड्स-फ्री", line2: "वॉइस साथी" },
-        { icon: Bell, line1: "समय पर", line2: "दवा अलार्म" },
-        { icon: Package, line1: "कम स्टॉक", line2: "रीस्टॉक अलर्ट" },
-        { icon: AlertTriangle, line1: "हार्डवेयर", line2: "एसओएस बटन" },
-        { icon: Eye, line1: "लाइव आंखें", line2: "3.5\" स्क्रीन" },
-        { icon: Activity, line1: "रीयल-टाइम", line2: "परिवार सिंक" },
-        { icon: Languages, line1: "हिन्दी और", line2: "English दोनों" },
-        { icon: Wifi, line1: "ऑफलाइन", line2: "बुजुर्ग मोड" },
+        { icon: Mic, title: "हैंड्स-फ्री वॉइस साथी", subtitle: "\"Hey Aira\" से तुरंत बात करें", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: Bell, title: "स्मार्ट दवा अलार्म", subtitle: "समय पर Mivi Play स्पीकर रिमाइंडर", accent: "bg-[#C62828]/10 text-[#C62828]" },
+        { icon: Package, title: "ऑटो रीस्टॉक अलर्ट", subtitle: "वसुंधरा मेडिकोस को तुरंत ऑर्डर", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: AlertTriangle, title: "2-वायर हार्डवेयर SOS", subtitle: "तुरंत परिवार व डॉक्टर अलर्ट", accent: "bg-[#C62828]/10 text-[#C62828]" },
+        { icon: Eye, title: "लाइव 3.5\" डिस्प्ले आंखें", subtitle: "जीरो-लैग एक्सप्रेसिव Pi डिस्प्ले", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: Activity, title: "रीयल-टाइम SSE सिंक", subtitle: "परिवार व बुजुर्ग व्यू तुरंत अपडेट", accent: "bg-[#C62828]/10 text-[#C62828]" },
+        { icon: Languages, title: "द्विभाषी (हिन्दी / English)", subtitle: "सरल भाषा और बड़ा फॉन्ट विकल्प", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: Wifi, title: "ऑफलाइन बुजुर्ग PWA", subtitle: "नेटवर्क न होने पर भी सुरक्षित सिंक", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
       ]
     : [
-        { icon: Mic, line1: "Hands-free", line2: "Hey Aira voice" },
-        { icon: Bell, line1: "Smart dose", line2: "pill alarms" },
-        { icon: Package, line1: "Auto restock", line2: "pharmacy alerts" },
-        { icon: AlertTriangle, line1: "One-press", line2: "hardware SOS" },
-        { icon: Eye, line1: "Live expressive", line2: "3.5\" LCD eyes" },
-        { icon: Activity, line1: "Instant SSE", line2: "family sync" },
-        { icon: Languages, line1: "Bilingual", line2: "Hindi & English" },
-        { icon: Wifi, line1: "Offline-first", line2: "elder PWA view" },
+        { icon: Mic, title: "Hands-Free Voice Companion", subtitle: "Instant Hindi & English support with Hey Aira", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: Bell, title: "Smart Dose Reminders", subtitle: "Automated voice alarms & Mivi Play speaker chime", accent: "bg-[#C62828]/10 text-[#C62828]" },
+        { icon: Package, title: "Auto Restock Alerts", subtitle: "Track pill days left & message Vasundhra Medicos", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: AlertTriangle, title: "One-Press Hardware SOS", subtitle: "Dedicated GPIO push switch + escalating alerts", accent: "bg-[#C62828]/10 text-[#C62828]" },
+        { icon: Eye, title: "Live 3.5\" Companion Eyes", subtitle: "Smooth reactive expressions on Pi framebuffer", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: Activity, title: "Real-Time Family SSE Sync", subtitle: "Automatic live dashboard & status updates", accent: "bg-[#C62828]/10 text-[#C62828]" },
+        { icon: Languages, title: "Bilingual Interface", subtitle: "Full English & Hindi support with A/A+/A++ sizing", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
+        { icon: Wifi, title: "Offline Elder Simple View", subtitle: "Resilient IndexedDB & local queue sync", accent: "bg-[#EADBCF]/25 text-[#2B2623]" },
       ];
 
   return (
-    <div className="min-h-screen bg-[#FFF0DF] text-[#292524] flex flex-col overflow-x-hidden">
-      {/* Edge-to-Edge Transparent Sticky Navbar (0px outer corners, 1px hairline) */}
-      <header className="sticky top-0 z-40 w-full bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/[0.07] animate-header-rise">
-        <div className="max-w-6xl mx-auto px-3 sm:px-8 h-16 sm:h-24 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Far Left: Brand + Version Tag */}
-          <Link href={`/${locale}`} className="flex items-center gap-2 sm:gap-3 group shrink-0">
-            <AiraLogo size="sm" className="group-hover:scale-105 cream-transition" />
-            <span className="font-bold text-lg sm:text-xl tracking-tight text-[#292524]">AIRA</span>
-            <span className="hidden min-[400px]:inline-block px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-[#292524]/[0.06] text-[#57534E] border border-[#292524]/10">
-              Care v1.0
-            </span>
+    <div className="min-h-screen bg-[#FFF8F1] text-[#2B2623] flex flex-col overflow-x-hidden">
+      {/* Top Clean Header */}
+      <header className="sticky top-0 z-40 w-full bg-[#FFF8F1]/95 backdrop-blur-md border-b border-[#EADBCF]/30 pt-[env(safe-area-inset-top,0px)] animate-header-rise">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-4">
+          <Link href={`/${locale}`} className="flex items-center gap-2.5 group shrink-0">
+            <AiraLogo size="sm" className="group-hover:scale-105 medical-transition" />
+            <div>
+              <span className="font-black text-xl tracking-tight text-[#2B2623]">AIRA</span>
+              <span className="hidden min-[400px]:inline-block ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white border border-[#EADBCF]/40 text-[#6B5F58]">
+                Care
+              </span>
+            </div>
           </Link>
 
-          {/* Center-Right Links & Right CTA Pill */}
-          <div className="flex items-center gap-1.5 sm:gap-6 shrink-0">
-            <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-[#57534E]">
-              <Link href={`/${locale}/login`} className="hover:text-[#292524] cream-transition">
-                {isHi ? "परिवार लॉगिन" : "Caregiver Portal"}
-              </Link>
-              <Link href={`/${locale}/login?tab=elder`} className="hover:text-[#292524] cream-transition">
-                {isHi ? "बुजुर्ग मोड" : "Elder View"}
-              </Link>
-            </nav>
-
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <LanguageToggle />
-
             <Link
               href={`/${locale}/login`}
-              className="inline-flex items-center gap-1.5 h-8 sm:h-10 px-3 sm:px-5 rounded-full bg-[#FFF0DF] text-[#292524] text-xs sm:text-sm font-bold border border-[#292524]/12 hover:bg-[#F7E2CA]/70 cream-transition shrink-0"
+              className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-4 rounded-full bg-[#B5472F] text-white text-xs sm:text-sm font-extrabold shadow-[0_8px_20px_-4px_rgba(181,71,47,0.3)] hover:bg-[#983823] medical-transition shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#FF6900]" />
-              <span>{isHi ? "खोलें" : "Open App"}</span>
+              <span>{isHi ? "साइन इन" : "Sign In"}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1">
-        {/* Hero Composition */}
-        <section className="max-w-5xl mx-auto px-4 sm:px-8 pt-8 sm:pt-16 pb-8 sm:pb-10 text-center">
-          {/* Oversized 2-Line Tight Display Headline with Coral/Lilac Highlight */}
-          <h1 className="max-w-4xl mx-auto text-[40px] min-[390px]:text-[46px] sm:text-7xl md:text-[84px] font-bold tracking-[-0.03em] leading-[1.03] text-[#292524]">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-16 space-y-10">
+        {/* Hero Headline & Primary / Secondary CTAs */}
+        <section className="text-center space-y-5">
+          <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.18em] text-[#6B5F58]">
+            {isHi ? "बुजुर्ग देखभाल और दवा साथी" : "SOOTHING ELDER CARE & MEDICINE COMPANION"}
+          </p>
+
+          <h1 className="text-[38px] min-[400px]:text-[44px] sm:text-6xl font-black tracking-tight leading-[1.05] text-[#2B2623]">
             {isHi ? (
               <>
                 देखभाल जो <span className="cream-highlight">सुनती है</span>
@@ -128,179 +118,173 @@ export default function CreamIslandLandingPage() {
               </>
             ) : (
               <>
-                Care that <span className="cream-highlight">listens</span>
+                Care that <span className="cream-highlight">listens</span>,
                 <br />
-                every single day.
+                calmly every day.
               </>
             )}
           </h1>
 
-          <p className="max-w-xl mx-auto mt-6 text-base sm:text-lg text-[#57534E] leading-relaxed">
+          <p className="max-w-lg mx-auto text-sm sm:text-base font-semibold text-[#6B5F58] leading-relaxed">
             {tCommon("tagline")} — {isHi
-              ? "बुजुर्गों के लिए सरल आवाज़ साथी और परिवार के लिए रीयल-टाइम दवा व SOS डैशबोर्ड।"
-              : "A calm voice companion on Raspberry Pi paired with real-time medicine & SOS tracking for family."}
+              ? "परिवार के लिए शांत मेडिकल डैशबोर्ड और बुजुर्गों के लिए सरल वॉइस व 1-टैप व्यू।"
+              : "Soothing clinical clarity for family caregivers paired with a calming voice & 1-tap elder companion."}
           </p>
 
-          {/* Primary Charcoal CTA + Secondary Cream Hairline Tier CTA */}
-          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               href={`/${locale}/login`}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 h-12 px-6 rounded-[12px] bg-[#1C1917] text-[#FFF0DF] font-bold text-[15px] hover:bg-[#292524] cream-transition active:scale-[0.98]"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 h-12 px-7 rounded-[16px] bg-[#B5472F] text-white font-extrabold text-[15px] shadow-[0_12px_28px_-6px_rgba(181,71,47,0.32)] hover:bg-[#983823] medical-transition active:scale-[0.98]"
             >
-              <Heart className="w-4 h-4 fill-current text-[#EFABFB]" />
-              <span>{isHi ? "केयरगिवर डैशबोर्ड" : "Sign In as Caregiver"}</span>
+              <Heart className="w-4 h-4 fill-current" />
+              <span>{isHi ? "केयरगिवर डैशबोर्ड" : "Caregiver Dashboard"}</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
 
             <Link
               href={`/${locale}/login?tab=elder`}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 h-12 px-5 rounded-[12px] bg-[#FFF0DF] text-[#292524] font-bold text-[15px] border border-[#292524]/12 hover:bg-[#F7E2CA]/60 cream-transition active:scale-[0.98]"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 h-12 px-6 rounded-[16px] bg-white text-[#2B2623] font-extrabold text-[15px] border border-[#EADBCF]/50 hover:bg-[#EADBCF]/15 medical-transition active:scale-[0.98]"
             >
-              <span className="inline-flex items-center justify-center w-6 h-6 rounded-[6px] bg-[#FFF7ED] border border-[#FF6900]/20 text-[#FF6900]">
-                <Shield className="w-3.5 h-3.5" />
-              </span>
+              <Shield className="w-4 h-4 text-[#2B2623]" />
               <span>{isHi ? "बुजुर्ग आसान व्यू" : "Elder Simple View"}</span>
-              <span className="px-2 py-0.5 rounded-full bg-[#1C1917] text-[#FFF0DF] text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-[#2B2623] text-white text-[10px] font-bold">
                 PIN
               </span>
             </Link>
           </div>
+        </section>
 
-          {/* Signature Saturated Violet Media Surface (Single Color Event in Composition) */}
-          <div className="relative mt-12 sm:mt-16 max-w-4xl mx-auto">
-            {/* Soft Lilac Radial Glow Behind Mockup Edge */}
-            <div
-              className="absolute -inset-6 rounded-[28px] pointer-events-none opacity-65 blur-2xl"
-              style={{
-                background: "radial-gradient(circle, rgba(245, 208, 254, 0.75) 0%, rgba(255, 240, 223, 0) 70%)",
-              }}
-            />
+        {/* Oversized 40px Hero Feature Card */}
+        <section className="medical-hero-card p-6 sm:p-9">
+          {/* Top-right Decorative Sage Blob (#EADBCF/20) */}
+          <div
+            aria-hidden="true"
+            className="absolute -top-12 -right-12 w-52 h-52 rounded-full bg-[#EADBCF]/25 pointer-events-none"
+          />
 
-            <div className="relative cream-island-device p-4 sm:p-8 md:p-10 text-left min-h-[340px] sm:min-h-[450px] flex flex-col justify-between">
-              {/* Top Glass Lock / Live Pill */}
-              <div className="flex items-center justify-between gap-2 sm:gap-3">
-                <div className="glass-island inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-[#FFF0DF]">
-                  <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#EFABFB]" />
-                  <span>{isHi ? "AIRA लाइव नोड" : "AIRA Pi Hardware Live"}</span>
-                  <span className="w-2 h-2 rounded-full bg-[#52F5A5] animate-pulse" />
+          <div className="relative z-10 space-y-6">
+            {/* Top Row: 64x64 Icon Holder + Live Digital Clock */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-[20px] bg-[#FFF8F1] border border-[#EADBCF]/40 flex items-center justify-center text-3xl shrink-0">
+                  🩺
                 </div>
-
-                <div className="glass-island hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium text-[#FFF0DF]/90">
-                  <span>{isHi ? "स्पीकर: Mivi Play" : "Audio: Mivi Play"}</span>
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#6B5F58] block">
+                    {nowDate}
+                  </span>
+                  <h2 className="text-xl font-black text-[#2B2623] tracking-tight">
+                    {isHi ? "लाइव हार्डवेयर और दवा स्थिति" : "Live Companion Telemetry"}
+                  </h2>
                 </div>
               </div>
 
-              {/* Center Device Telemetry: Date, Oversized Digital Clock, Expressive Eyes & Status */}
-              <div className="my-6 sm:my-10 flex flex-col items-center text-center">
-                <p className="text-[11px] sm:text-sm uppercase tracking-[0.16em] text-[#FFF0DF]/75 font-semibold">
-                  {nowDate}
-                </p>
+              <div className="self-start sm:self-auto px-4 py-2 rounded-full bg-[#2B2623] text-white inline-flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#C62828] animate-pulse" />
+                <span className="clock-face text-lg font-black">{nowTime}</span>
+              </div>
+            </div>
 
-                <div className="clock-face text-5xl sm:text-7xl md:text-[88px] font-bold text-[#FFF0DF] leading-none mt-2">
-                  {nowTime}
+            {/* Nested 2-Column Bento Metric Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="bento-metric-card p-3.5 flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-[#C62828]/10 text-[#C62828] flex items-center justify-center shrink-0">
+                  <Pill className="w-4 h-4" />
                 </div>
-
-                {/* Live Eyes Preview Strip */}
-                <div className="mt-6 flex items-center justify-center gap-7 sm:gap-9 py-3 px-6 rounded-2xl bg-[#060A12]/45 border border-[#FFF0DF]/10">
-                  <span className="w-7 h-10 sm:w-9 sm:h-12 rounded-[10px] bg-[#2ED5FF] shadow-[0_0_20px_rgba(46,213,255,0.65)] inline-block" />
-                  <span className="w-7 h-10 sm:w-9 sm:h-12 rounded-[10px] bg-[#2ED5FF] shadow-[0_0_20px_rgba(46,213,255,0.65)] inline-block" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5F58] block">
+                    {isHi ? "आज की दवाइयां" : "TODAY'S SCHEDULE"}
+                  </span>
+                  <p className="text-sm font-bold text-[#2B2623] truncate">
+                    {isHi ? "4 में से 3 पूर्ण • 1 बाकी" : "3 of 4 Taken • 1 Remaining"}
+                  </p>
                 </div>
-
-                <p className="mt-4 text-sm text-[#FFF0DF]/85 font-medium">
-                  {isHi
-                    ? "\"नमस्ते दादाजी — आज 4 में से 3 दवाइयां हो चुकी हैं, 1 बाकी है।\""
-                    : "\"Good morning Dadaji — 3 out of 4 medicines completed today, 1 left.\""}
-                </p>
               </div>
 
-              {/* Base Frosted-Glass Care Card */}
-              <div className="glass-island rounded-[14px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-[10px] bg-[#FFF0DF]/15 border border-[#FFF0DF]/20 flex items-center justify-center shrink-0">
-                    <Pill className="w-5 h-5 text-[#EFABFB]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm sm:text-base font-bold text-[#FFF0DF] truncate">
-                      {isHi ? "सुबह की खुराक • 08:00 AM" : "Morning Dose Schedule • 08:00 AM"}
-                    </p>
-                    <p className="text-xs text-[#FFF0DF]/75 truncate">
-                      {isHi ? "सिंक्ड: परिवार डैशबोर्ड + रास्पबेरी पाई" : "Synced live across Caregiver Webapp & Raspberry Pi"}
-                    </p>
-                  </div>
+              <div className="bento-metric-card p-3.5 flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-[#C62828]/10 text-[#C62828] flex items-center justify-center shrink-0">
+                  <Activity className="w-4 h-4" />
                 </div>
-
-                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                  <div className="flex-1 sm:w-28 h-1.5 rounded-full bg-[#FFF0DF]/20 overflow-hidden">
-                    <div className="h-full w-3/4 rounded-full bg-[#EFABFB]" />
-                  </div>
-                  <span className="text-xs font-bold text-[#FFF0DF] clock-face">75%</span>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5F58] block">
+                    {isHi ? "हार्डवेयर स्थिति" : "RASPBERRY PI NODE"}
+                  </span>
+                  <p className="text-sm font-bold text-[#2B2623] truncate">
+                    {isHi ? "Mivi Play + लाइव 3.5\" आंखें" : "Mivi Play + 3.5\" Live Eyes"}
+                  </p>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Micro-Annotation Beneath Media Card */}
-          <p className="mt-6 text-xs italic text-[#78716C] flex items-center justify-center gap-1.5">
-            <span>↗</span>
-            <span>
-              {isHi
-                ? "लाइव Raspberry Pi हार्डवेयर साथी और रियल-टाइम SSE डैशबोर्ड से जुड़ा हुआ"
-                : "Simulated live view — synced directly with Raspberry Pi hardware & Caregiver SSE stream"}
-            </span>
-          </p>
+            {/* Bottom Info Box (#EADBCF/20) */}
+            <div className="p-4 rounded-[20px] bg-[#EADBCF]/20 border border-[#EADBCF]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-[#2B2623]">
+              <span>
+                {isHi
+                  ? "\"आज 4 में से 3 दवाइयां पूरी हो गई हैं, और 1 बाकी हैं।\""
+                  : "\"Today: 3 out of 4 medicines completed, 1 left.\""}
+              </span>
+              <Link
+                href={`/${locale}/login`}
+                className="inline-flex items-center gap-1 text-[#C62828] font-extrabold hover:underline shrink-0"
+              >
+                <span>{isHi ? "डैशबोर्ड खोलें" : "View Live"}</span>
+                <span>&rarr;</span>
+              </Link>
+            </div>
+          </div>
         </section>
 
-        {/* Strict 4x2 Uniform Feature Grid on Flat Cream (Zero Card Chrome) */}
-        <section className="max-w-5xl mx-auto px-4 sm:px-8 py-14 sm:py-20">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-12 sm:gap-y-14">
-            {featureMarks.map((item) => {
+        {/* Secondary Feed Items (24px Rounded White Cards with 56px Icon + Trailing 40px Circle) */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xl font-black text-[#2B2623] tracking-tight">
+              {isHi ? "मुख्य देखभाल सुविधाएं" : "Built for Calm Daily Care"}
+            </h2>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5F58]">
+              {isHi ? "लाइव सिंक्ड" : "ALWAYS SYNCED"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {capabilityFeed.map((item) => {
               const Icon = item.icon;
               return (
-                <div key={item.line1 + item.line2} className="flex flex-col items-center text-center gap-3">
-                  <Icon className="w-7 h-7 text-[#292524] stroke-[1.75]" />
-                  <div className="text-base sm:text-lg font-bold tracking-[-0.02em] leading-snug text-[#292524]">
-                    <div>{item.line1}</div>
-                    <div>{item.line2}</div>
+                <div
+                  key={item.title}
+                  className="rounded-[24px] bg-white border border-[#EADBCF]/35 p-4 flex items-center justify-between gap-3.5 shadow-[0_20px_50px_-12px_rgba(90,50,30,0.06)] medical-transition hover:border-[#EADBCF]"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className={`w-14 h-14 rounded-[18px] ${item.accent} flex items-center justify-center shrink-0`}>
+                      <Icon className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-[16px] sm:text-[18px] font-extrabold text-[#2B2623] leading-snug truncate">
+                        {item.title}
+                      </h3>
+                      <p className="text-xs font-semibold text-[#6B5F58] truncate">{item.subtitle}</p>
+                    </div>
+                  </div>
+                  <div className="w-10 h-10 rounded-full border border-[#EADBCF]/45 flex items-center justify-center text-[#6B5F58] shrink-0">
+                    <Check className="w-4 h-4" />
                   </div>
                 </div>
               );
             })}
           </div>
+        </section>
 
-          {/* Second Conversion Point */}
-          <div className="mt-16 flex flex-col items-center gap-4 text-center">
-            <Link
-              href={`/${locale}/register`}
-              className="inline-flex items-center justify-center gap-2.5 h-12 px-7 rounded-[12px] bg-[#1C1917] text-[#FFF0DF] font-bold text-[15px] hover:bg-[#292524] cream-transition active:scale-[0.98]"
-            >
-              <span>{isHi ? "नया परिवार खाता बनाएं" : "Create Caregiver Account"}</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <p className="text-xs text-[#78716C] max-w-md">{tCommon("disclaimer")}</p>
-          </div>
+        {/* Closing Action */}
+        <section className="text-center pt-4 space-y-3">
+          <Link
+            href={`/${locale}/register`}
+            className="inline-flex items-center justify-center gap-2 h-12 px-7 rounded-[16px] bg-[#2B2623] text-white font-extrabold text-[15px] hover:bg-[#983823] medical-transition"
+          >
+            <span>{isHi ? "नया परिवार खाता बनाएं" : "Create Family Account"}</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+          <p className="text-xs text-[#6B5F58] max-w-md mx-auto">{tCommon("disclaimer")}</p>
         </section>
       </main>
-
-      {/* Closing Signature Footer with Low-Contrast Giant Wordmark */}
-      <footer className="pt-8 pb-2 overflow-hidden text-center">
-        <div className="flex items-center justify-center gap-6 text-xs font-semibold text-[#57534E] mb-6">
-          <Link href={`/${locale}/login`} className="hover:text-[#292524] cream-transition">
-            {isHi ? "साइन इन" : "Sign In"}
-          </Link>
-          <Link href={`/${locale}/login?tab=elder`} className="hover:text-[#292524] cream-transition">
-            {isHi ? "बुजुर्ग लॉगिन" : "Elder PIN Login"}
-          </Link>
-          <Link href={`/${locale}/register`} className="hover:text-[#292524] cream-transition">
-            {isHi ? "रजिस्टर" : "Register"}
-          </Link>
-        </div>
-        <div
-          aria-hidden="true"
-          className="text-[22vw] leading-[0.8] font-bold tracking-[-0.05em] text-[#292524]/[0.045] select-none pointer-events-none"
-        >
-          AIRA
-        </div>
-      </footer>
     </div>
   );
 }

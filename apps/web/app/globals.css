@@ -3,47 +3,46 @@
 @tailwind utilities;
 
 :root {
-  /* Cream Island Surface System */
-  --bg: #FFF0DF;
-  --surface: #FFF0DF;
-  --surface-elevated: #FFF6EC;
-  --surface-soft: #F7E2CA;
-  --surface-muted: #EFE0CC;
+  /* Original AIRA Sunset Terracotta & Warm Cream Theme */
+  --bg: #FFF8F1;
+  --surface: #FFFFFF;
+  --surface-elevated: #FFFFFF;
+  --surface-soft: #FDEFE2;
+  --surface-muted: #F8F3ED;
 
-  /* Charcoal Ink Scale */
-  --text: #292524;
-  --text-primary: #292524;
-  --text-secondary: #57534E;
-  --text-muted: #78716C;
+  /* Warm Stone Ink Scale */
+  --text: #2B2623;
+  --text-primary: #2B2623;
+  --text-secondary: #6B5F58;
+  --text-muted: #8C7E77;
 
-  /* Primary Charcoal CTA & Rationed Coral/Lilac Highlights */
-  --primary: #1C1917;
-  --primary-soft: #F5D0FE;
-  --primary-hover: #292524;
-  --secondary: #4830A8;
-  --secondary-soft: #EDE9FE;
+  /* Primary Sunset Terracotta & Calm Sage */
+  --primary: #B5472F;
+  --primary-soft: #F9E1D9;
+  --primary-hover: #983823;
+  --secondary: #4F7C6B;
+  --secondary-soft: #E2EFE9;
 
-  /* Rationed Accent & Violet Media Surface */
-  --accent-lilac: #EFABFB;
-  --accent-coral: #FF6900;
-  --media-deep: #301860;
-  --media-mid: #4830A8;
+  --sage: #EADBCF;
+  --sage-deep: #4F7C6B;
+  --accent-coral: #B5472F;
+  --accent-lilac: #FDEFE2;
 
-  /* Semantic Safety & Care Status Tokens */
+  /* Semantic Care Status Tokens */
   --warning: #8A5A00;
   --warning-bg: #FFF1D6;
   --accent-amber: #B45309;
   --accent-amber-soft: #FEF3C7;
   --accent-emerald: #15803D;
   --accent-emerald-soft: #DCFCE7;
-  --accent-blue: #4830A8;
-  --accent-blue-soft: #EDE9FE;
+  --accent-blue: #1D4ED8;
+  --accent-blue-soft: #DBEAFE;
   --sos: #C62828;
   --sos-soft: #FEE2E2;
 
-  /* Subtle Ink Hairlines */
-  --border: rgba(41, 37, 36, 0.11);
-  --border-focus: #1C1917;
+  /* Warm Borders */
+  --border: #EADBCF;
+  --border-focus: #B5472F;
 }
 
 html {
@@ -65,14 +64,12 @@ body {
   overscroll-behavior-y: none;
 }
 
-/* Ensure inputs never trigger iOS Safari zoom (<16px auto-zooms) */
 @media screen and (max-width: 768px) {
   input, select, textarea {
     font-size: 16px !important;
   }
 }
 
-/* Safe area padding utilities for notched mobile screens */
 .pb-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
@@ -83,7 +80,6 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Hide scrollbar */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -92,49 +88,58 @@ body {
   scrollbar-width: none;
 }
 
-/* Cream Island Design Utilities */
+/* Smooth Motion & Original AIRA Warm Glass Surfaces */
+.medical-transition {
+  transition: all 0.25s ease-in-out;
+}
 .cream-transition {
-  transition-property: color, background-color, border-color, box-shadow, transform, opacity, backdrop-filter;
-  transition-duration: 300ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.25s ease-in-out;
 }
 
 .cream-highlight {
-  background-color: #F5D0FE;
-  color: #292524;
-  padding: 0.05em 0.35em;
-  border-radius: 8px;
+  background-color: #F9E1D9;
+  color: #B5472F;
+  padding: 0.04em 0.34em;
+  border-radius: 14px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
-.cream-island-device {
+.medical-hero-card {
   position: relative;
-  border-radius: 16px;
+  border-radius: 40px;
   background:
-    radial-gradient(ellipse 80% 70% at 18% 15%, rgba(239, 171, 251, 0.42) 0%, transparent 55%),
-    radial-gradient(ellipse 75% 75% at 88% 82%, rgba(255, 105, 0, 0.16) 0%, transparent 55%),
-    linear-gradient(145deg, #4830A8 0%, #301878 52%, #301860 100%);
-  box-shadow:
-    0 20px 25px -5px rgba(48, 24, 96, 0.25),
-    0 8px 10px -6px rgba(48, 24, 96, 0.25);
-  color: #FFF0DF;
+    radial-gradient(circle at 92% 8%, rgba(181, 71, 47, 0.09) 0%, transparent 45%),
+    #FFFFFF;
+  border: 1px solid #EADBCF;
+  box-shadow: 0 20px 50px -12px rgba(90, 50, 30, 0.09);
+  color: #2B2623;
   overflow: hidden;
 }
 
-.cream-island-device::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(25, 12, 50, 0.12) 0%, rgba(0, 0, 0, 0) 30%);
-  pointer-events: none;
+.cream-island-device {
+  position: relative;
+  border-radius: 40px;
+  background: #FFFFFF;
+  border: 1px solid #EADBCF;
+  box-shadow: 0 20px 50px -12px rgba(90, 50, 30, 0.09);
+  color: #2B2623;
+  overflow: hidden;
+}
+
+.bento-metric-card {
+  background: rgba(255, 248, 241, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid #EADBCF;
+  border-radius: 16px;
 }
 
 .glass-island {
-  background: rgba(255, 240, 223, 0.12);
-  border: 1px solid rgba(255, 240, 223, 0.18);
-  backdrop-filter: blur(40px) saturate(1.15);
-  -webkit-backdrop-filter: blur(40px) saturate(1.15);
+  background: rgba(255, 248, 241, 0.88);
+  border: 1px solid #EADBCF;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 .clock-face {
@@ -142,7 +147,6 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* Animations */
 @keyframes heartbeat {
   0% { transform: scale(1); }
   14% { transform: scale(1.06); }
@@ -151,10 +155,10 @@ body {
   70% { transform: scale(1); }
 }
 
-@keyframes header-rise {
+@keyframes view-fade-in {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -162,19 +166,10 @@ body {
   }
 }
 
-@keyframes splash-progress {
-  from { width: 0%; }
-  to { width: 100%; }
-}
-
 .animate-heartbeat {
   animation: heartbeat 2.2s ease-in-out infinite;
 }
 
 .animate-header-rise {
-  animation: header-rise 0.3s cubic-bezier(0, 0, 0.2, 1) both;
-}
-
-.animate-splash-progress {
-  animation: splash-progress 5s linear forwards;
+  animation: view-fade-in 0.25s ease-in-out both;
 }

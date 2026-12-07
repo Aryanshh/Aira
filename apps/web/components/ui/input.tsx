@@ -14,7 +14,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full space-y-1.5">
         {label && (
-          <label htmlFor={inputId} className="block text-sm font-bold text-[#292524] tracking-tight">
+          <label
+            htmlFor={inputId}
+            className="block text-[11px] font-extrabold uppercase tracking-wider text-[#6B5F58]"
+          >
             {label}
           </label>
         )}
@@ -23,13 +26,13 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           type={type}
           ref={ref}
           className={cn(
-            "flex h-12 w-full rounded-[12px] border border-[#292524]/15 bg-[#FFF6EC] px-4 py-2 text-base text-[#292524] placeholder:text-[#78716C] cream-transition focus-visible:outline-none focus-visible:border-[#1C1917] focus-visible:ring-2 focus-visible:ring-[#1C1917]/15 disabled:cursor-not-allowed disabled:opacity-50",
-            error && "border-[#B45309] text-[#8A5A00] focus-visible:border-[#B45309] focus-visible:ring-[#B45309]/15",
+            "flex h-12 w-full rounded-[16px] border border-[#EADBCF] bg-white px-4 py-2 text-base font-semibold text-[#2B2623] placeholder:text-[#8C7E77] medical-transition focus-visible:outline-none focus-visible:border-[#B5472F] focus-visible:ring-2 focus-visible:ring-[#B5472F]/15 disabled:cursor-not-allowed disabled:opacity-50",
+            error && "border-[#C62828] text-[#C62828] focus-visible:border-[#C62828] focus-visible:ring-[#C62828]/15",
             className
           )}
           {...props}
         />
-        {error && <p className="text-sm font-medium text-[#8A5A00]">{error}</p>}
+        {error && <p className="text-xs font-bold text-[#C62828]">{error}</p>}
       </div>
     );
   }

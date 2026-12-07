@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Activity, AlertTriangle, LogOut, Pill, Settings, Users } from "lucide-react";
+import { Activity, AlertTriangle, LogOut, Pill, Settings, ShieldAlert, Users } from "lucide-react";
 
 import { ElderProvider } from "@/components/elder-context";
 import { ElderSwitcher } from "@/components/elder-switcher";
@@ -29,6 +29,11 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
     { href: `/${locale}/settings/notifications`, label: t("settings"), icon: Settings },
   ];
 
+  // Mobile floating bar puts Status + Medicines left, SOS Center FAB middle, Team + Settings right
+  const mobileLeftItems = [navItems[0], navItems[1]];
+  const mobileCenterSos = navItems[2];
+  const mobileRightItems = [navItems[3], navItems[4]];
+
   const handleSignOut = async () => {
     try {
       if (typeof window !== "undefined") {
@@ -50,19 +55,16 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
 
   return (
     <ElderProvider>
-      <div className="min-h-screen min-h-[100dvh] bg-[#FFF0DF] text-[#292524] flex flex-col font-sans overflow-x-hidden">
-        {/* Edge-to-Edge Square-Cornered Sticky Navbar */}
-        <header className="sticky top-0 z-40 w-full bg-[#FFF0DF]/95 backdrop-blur-md border-b border-[#292524]/10 rounded-none pt-[env(safe-area-inset-top,0px)] animate-header-rise">
-          <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-14 sm:h-[72px] flex items-center justify-between gap-1.5 sm:gap-4">
-            {/* Left: Wordmark + Care Tag + Elder Switcher */}
-            <div className="flex items-center gap-1.5 sm:gap-5 min-w-0">
+      <div className="min-h-screen min-h-[100dvh] bg-[#FFF8F1] text-[#2B2623] flex flex-col font-sans overflow-x-hidden">
+        {/* Clean Top Header on #FFF8F1 */}
+        <header className="sticky top-0 z-40 w-full bg-[#FFF8F1]/95 backdrop-blur-md border-b border-[#EADBCF]/30 pt-[max(0.5rem,env(safe-area-inset-top,0px))] animate-header-rise">
+          <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 sm:h-[72px] flex items-center justify-between gap-1.5 sm:gap-4">
+            {/* Left: Brand + Elder Switcher */}
+            <div className="flex items-center gap-1.5 sm:gap-4 min-w-0">
               <Link href={`/${locale}/status`} className="flex items-center gap-2 group shrink-0">
-                <AiraLogo size="sm" className="group-hover:scale-105 cream-transition" />
-                <span className="font-bold text-lg text-[#292524] hidden sm:inline tracking-[-0.02em]">
+                <AiraLogo size="sm" className="group-hover:scale-105 medical-transition" />
+                <span className="font-black text-lg text-[#2B2623] hidden sm:inline tracking-tight">
                   AIRA
-                </span>
-                <span className="hidden md:inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#292524]/[0.06] text-[#57534E] border border-[#292524]/10">
-                  Care
                 </span>
               </Link>
 
@@ -79,7 +81,7 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
                 onClick={handleSignOut}
                 aria-label={t("signOut")}
                 title={t("signOut")}
-                className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#292524]/12 bg-[#FFF0DF] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition active:scale-95 shrink-0"
+                className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#EADBCF]/45 bg-white text-[#6B5F58] hover:text-[#2B2623] hover:border-[#EADBCF] medical-transition active:scale-95 shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
@@ -87,7 +89,7 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
           </div>
 
           {/* Desktop & Tablet Sub-Navigation */}
-          <nav className="max-w-6xl mx-auto px-4 sm:px-6 hidden sm:flex border-t border-[#292524]/[0.07] gap-6">
+          <nav className="max-w-5xl mx-auto px-4 sm:px-6 hidden sm:flex border-t border-[#EADBCF]/20 gap-6">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -95,13 +97,13 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex items-center gap-2 py-3 text-sm font-semibold border-b-2 cream-transition ${
+                  className={`inline-flex items-center gap-2 py-3 text-sm font-bold border-b-2 medical-transition ${
                     isActive
-                      ? "border-[#1C1917] text-[#292524] font-bold"
-                      : "border-transparent text-[#57534E] hover:text-[#292524] hover:border-[#292524]/25"
+                      ? "border-[#C62828] text-[#2B2623]"
+                      : "border-transparent text-[#6B5F58] hover:text-[#2B2623] hover:border-[#EADBCF]"
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className={`w-4 h-4 ${isActive ? "text-[#C62828]" : ""}`} />
                   <span>{item.label}</span>
                 </Link>
               );
@@ -118,40 +120,68 @@ export default function FamilyLayout({ children }: { children: React.ReactNode }
         {/* Low Stock / Restock Medicine Alert Banner */}
         <RestockAlertBanner />
 
-        {/* Main Content */}
-        <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 py-5 sm:p-6 md:p-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] sm:pb-10">
+        {/* Main Content Area (Generous clearance below for Floating Pill Nav) */}
+        <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 py-5 sm:p-6 md:p-8 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] sm:pb-10">
           {children}
         </main>
 
-        {/* Mobile Bottom Navigation */}
-        <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFF0DF]/95 backdrop-blur-md border-t border-[#292524]/12 h-[calc(4.25rem+env(safe-area-inset-bottom,0px))] pb-[env(safe-area-inset-bottom,0px)]">
-          <div className="flex justify-around items-center h-[4.25rem] px-1">
-            {navItems.map((item) => {
+        {/* Mobile Floating Pill Bottom Navigation (#2B2623) with Elevated Center Red FAB (#C62828) */}
+        <div className="sm:hidden fixed bottom-2 inset-x-3 z-40 pb-[env(safe-area-inset-bottom,0px)] pointer-events-none">
+          <nav
+            aria-label="Mobile navigation"
+            className="pointer-events-auto relative mx-auto max-w-md h-16 rounded-full bg-[#2B2623] shadow-[0_20px_50px_-12px_rgba(90,50,30,0.35)] px-2 grid grid-cols-5 items-center"
+          >
+            {mobileLeftItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex flex-col items-center justify-center flex-1 h-full py-1 text-[10px] font-semibold cream-transition active:scale-95 ${
-                    isActive ? "text-[#292524] font-bold" : "text-[#57534E]"
+                  className={`flex flex-col items-center justify-center h-12 min-w-[48px] rounded-full medical-transition active:scale-95 ${
+                    isActive ? "text-white" : "text-[#EADBCF]"
                   }`}
                 >
-                  <div
-                    className={`px-3 py-1 rounded-full cream-transition ${
-                      isActive ? "bg-[#1C1917] text-[#FFF0DF]" : "bg-transparent"
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <span className="mt-0.5 leading-tight tracking-tight truncate w-full text-center px-0.5">
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[10px] font-bold tracking-tight mt-0.5 truncate max-w-[58px]">
                     {item.label}
                   </span>
                 </Link>
               );
             })}
-          </div>
-        </nav>
+
+            {/* Center Floating Action Button (56px Red Circle, -32px Vertical Cutout Offset, 4px #FFF8F1 Border) */}
+            <div className="flex items-center justify-center">
+              <Link
+                href={mobileCenterSos.href}
+                aria-label={mobileCenterSos.label}
+                title={mobileCenterSos.label}
+                className="-mt-8 w-14 h-14 rounded-full bg-[#C62828] border-4 border-[#FFF8F1] text-white flex items-center justify-center shadow-[0_12px_28px_-4px_rgba(198,40,40,0.45)] hover:bg-[#B71C1C] medical-transition active:scale-95"
+              >
+                <ShieldAlert className="w-6 h-6" />
+              </Link>
+            </div>
+
+            {mobileRightItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex flex-col items-center justify-center h-12 min-w-[48px] rounded-full medical-transition active:scale-95 ${
+                    isActive ? "text-white" : "text-[#EADBCF]"
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[10px] font-bold tracking-tight mt-0.5 truncate max-w-[58px]">
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
       </div>
     </ElderProvider>
   );

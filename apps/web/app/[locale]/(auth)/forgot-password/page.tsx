@@ -39,36 +39,36 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FFF0DF] text-[#292524] flex flex-col">
-      <header className="w-full border-b border-[#292524]/[0.08] bg-[#FFF0DF]/90 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex justify-between items-center">
+    <div className="min-h-screen bg-[#FFF8F1] text-[#2B2623] flex flex-col">
+      <header className="w-full border-b border-[#EADBCF]/30 bg-[#FFF8F1]/95 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex justify-between items-center">
           <Link href={`/${locale}`} className="flex items-center gap-2.5">
             <AiraLogo size="sm" />
-            <span className="font-bold text-lg tracking-tight text-[#292524]">AIRA</span>
+            <span className="font-black text-xl tracking-tight text-[#2B2623]">AIRA</span>
           </Link>
           <LanguageToggle />
         </div>
       </header>
 
       <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8">
-        <Card className="w-full max-w-md border-[#292524]/12 p-6 sm:p-7">
+        <Card className="w-full max-w-md rounded-[36px] border-[#EADBCF]/35 p-6 sm:p-8">
           <div className="mb-4">
             <Link
               href={`/${locale}/login`}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#57534E] hover:text-[#292524]"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#6B5F58] hover:text-[#2B2623]"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{t("backToLogin")}</span>
             </Link>
           </div>
 
-          <h2 className="text-2xl font-bold tracking-tight mb-2">{t("resetPasswordTitle")}</h2>
-          <p className="text-sm text-[#57534E] mb-6">
+          <h2 className="text-2xl font-black tracking-tight mb-2">{t("resetPasswordTitle")}</h2>
+          <p className="text-sm font-medium text-[#6B5F58] mb-6">
             Enter your email address and we&apos;ll send you a secure link to reset your password.
           </p>
 
           {submitted ? (
-            <div className="p-4 bg-[#F5D0FE]/60 text-[#292524] border border-[#292524]/10 rounded-[12px] font-semibold text-sm">
+            <div className="p-4 bg-[#EADBCF]/25 text-[#2B2623] border border-[#EADBCF]/40 rounded-[16px] font-bold text-sm">
               If an account exists for this email, you will receive a reset link shortly.
             </div>
           ) : (

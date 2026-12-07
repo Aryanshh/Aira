@@ -107,7 +107,7 @@ export function NotificationInbox() {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      {/* Bell Button */}
+      {/* Bell Button (Circular 2px white-framed profile/alert ring + 16px red notification dot) */}
       <button
         type="button"
         onClick={() => {
@@ -116,11 +116,11 @@ export function NotificationInbox() {
         }}
         aria-label={t("inboxTitle")}
         title={t("inboxTitle")}
-        className="relative w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full border border-[#292524]/12 bg-[#FFF0DF] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition shrink-0"
+        className="relative w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-full border-2 border-white bg-[#FFF8F1] text-[#2B2623] hover:bg-[#EADBCF]/25 shadow-xs medical-transition shrink-0"
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF6900] text-[10px] font-bold text-white">
+          <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#C62828] border border-white text-[9px] font-black text-white">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -128,9 +128,9 @@ export function NotificationInbox() {
 
       {/* Dropdown Menu with Responsive Sizing */}
       {isOpen && (
-        <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-14 sm:top-full mt-2 sm:w-96 rounded-[16px] bg-[#FFF0DF] border border-[#292524]/12 shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
+        <div className="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-14 sm:top-full mt-2 sm:w-96 rounded-[24px] bg-white border border-[#EADBCF]/40 shadow-[0_20px_50px_-12px_rgba(90,50,30,0.16)] z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
           {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b border-[#292524]/10 bg-[#FFF6EC]">
+          <div className="flex items-center justify-between p-4 border-b border-[#EADBCF]/25 bg-[#FFF8F1]/60">
             <div className="flex items-center gap-2">
               <h3 className="font-bold text-sm text-text-primary">{t("inboxTitle")}</h3>
               {unreadCount > 0 && (

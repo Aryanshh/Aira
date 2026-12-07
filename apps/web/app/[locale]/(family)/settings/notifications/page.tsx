@@ -556,7 +556,7 @@ export default function NotificationPreferencesPage() {
 
         {/* iOS Notice Banner (if non-standalone) */}
         {isMounted && isIOS && !isStandalone && !pushSubscribed && (
-          <div className="p-4 bg-blue-50 dark:bg-blue-950/30 text-blue-950 dark:text-blue-200 rounded-xl border border-blue-200 dark:border-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">
+          <div className="p-4 bg-emerald-50 dark:bg-blue-950/30 text-blue-950 dark:text-blue-200 rounded-xl border border-blue-200 dark:border-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">
             <div className="flex items-start gap-2.5">
               <Smartphone className="w-5 h-5 text-primary shrink-0 mt-0.5" />
               <div className="text-xs leading-relaxed">

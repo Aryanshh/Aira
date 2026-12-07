@@ -222,22 +222,21 @@ export default function MedicinesListPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Disclaimer Notice (MED-9) */}
-      <div className="p-3.5 rounded-[12px] bg-[#FFF6EC] border border-[#292524]/10 text-xs text-[#57534E] flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-[#78716C] shrink-0 mt-0.5" />
+      <div className="p-3.5 rounded-[18px] bg-[#EADBCF]/20 border border-[#EADBCF]/35 text-xs font-medium text-[#6B5F58] flex items-start gap-2.5">
+        <AlertCircle className="w-4 h-4 text-[#6B5F58] shrink-0 mt-0.5" />
         <span>{tCommon("disclaimer")}</span>
       </div>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#78716C] mb-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6900]" />
-            <span>{locale === "hi" ? "दैनिक शेड्यूल व स्टॉक" : "Schedule & Inventory"}</span>
+          <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.16em] text-[#6B5F58] block mb-1">
+            {locale === "hi" ? "दैनिक शेड्यूल व स्टॉक" : "SCHEDULE & INVENTORY"}
           </span>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#292524] tracking-[-0.02em]">
+          <h1 className="text-[28px] sm:text-[32px] font-black text-[#2B2623] tracking-tight">
             {t("title", { name: selectedElder.preferred_name || selectedElder.full_name })}
           </h1>
-          <p className="text-sm text-[#57534E] mt-1">{t("subtitle")}</p>
+          <p className="text-sm font-medium text-[#6B5F58] mt-0.5">{t("subtitle")}</p>
         </div>
 
         {canManage && (
@@ -245,14 +244,14 @@ export default function MedicinesListPage() {
             <button
               type="button"
               onClick={() => setShowPrescriptionModal(true)}
-              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 h-11 px-3 sm:px-4 rounded-[12px] bg-[#FFF0DF] border border-[#292524]/14 text-[#292524] hover:bg-[#F7E2CA]/60 font-bold text-xs sm:text-sm cream-transition active:scale-[0.98]"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 h-11 px-3 sm:px-4 rounded-[16px] bg-white border border-[#EADBCF]/50 text-[#2B2623] hover:bg-[#EADBCF]/15 font-extrabold text-xs sm:text-sm medical-transition active:scale-[0.98]"
             >
-              <Sparkles className="w-4 h-4 text-[#FF6900] shrink-0" />
+              <Sparkles className="w-4 h-4 text-[#C62828] shrink-0" />
               <span className="truncate">{t("uploadPrescriptionButton")}</span>
             </button>
 
             <Link href={`/${locale}/medicines/new`} className="w-full sm:w-auto">
-              <Button className="w-full sm:w-auto flex items-center justify-center gap-1.5 sm:gap-2 h-11 px-3 sm:px-5 font-bold text-xs sm:text-sm">
+              <Button className="w-full sm:w-auto flex items-center justify-center gap-1.5 sm:gap-2 h-11 px-3 sm:px-5 font-extrabold text-xs sm:text-sm">
                 <Plus className="w-4 h-4 shrink-0" />
                 <span className="truncate">{t("addMedicineButton")}</span>
               </Button>
@@ -262,19 +261,19 @@ export default function MedicinesListPage() {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-[12px] bg-[#FEE2E2] border border-[#C62828]/20 text-[#C62828] text-sm font-medium">
+        <div className="p-3.5 rounded-[16px] bg-[#C62828]/10 border border-[#C62828]/25 text-[#C62828] text-sm font-bold">
           {error}
         </div>
       )}
 
       {/* Empty State */}
       {!loading && medicines.length === 0 && (
-        <Card className="p-8 sm:p-12 text-center border-dashed border-[#292524]/20 rounded-[16px]">
-          <div className="w-12 h-12 rounded-[12px] bg-[#F5D0FE]/60 text-[#292524] flex items-center justify-center mx-auto mb-3">
+        <Card className="p-8 sm:p-12 text-center border-dashed border-[#EADBCF]/50 rounded-[32px]">
+          <div className="w-14 h-14 rounded-[18px] bg-[#EADBCF]/25 text-[#2B2623] flex items-center justify-center mx-auto mb-3">
             <Pill className="w-6 h-6" />
           </div>
-          <h3 className="text-lg font-bold text-[#292524]">{t("noMedicinesTitle")}</h3>
-          <p className="text-sm text-[#57534E] mt-1 max-w-sm mx-auto">
+          <h3 className="text-lg font-black text-[#2B2623]">{t("noMedicinesTitle")}</h3>
+          <p className="text-sm text-[#6B5F58] mt-1 max-w-sm mx-auto">
             {t("noMedicinesSubtitle")}
           </p>
           {canManage && (
@@ -282,21 +281,21 @@ export default function MedicinesListPage() {
               <button
                 type="button"
                 onClick={() => setShowPrescriptionModal(true)}
-                className="inline-flex items-center gap-2 h-11 px-4 rounded-[12px] bg-[#FFF0DF] border border-[#292524]/14 text-[#292524] hover:bg-[#F7E2CA]/60 font-bold text-sm cream-transition active:scale-[0.98]"
+                className="inline-flex items-center gap-2 h-11 px-4 rounded-[16px] bg-white border border-[#EADBCF]/50 text-[#2B2623] hover:bg-[#EADBCF]/15 font-extrabold text-sm medical-transition active:scale-[0.98]"
               >
-                <Sparkles className="w-4 h-4 text-[#FF6900]" />
+                <Sparkles className="w-4 h-4 text-[#C62828]" />
                 <span>{t("uploadPrescriptionButton")}</span>
               </button>
 
               <Link href={`/${locale}/medicines/new`}>
-                <Button className="h-11 font-bold">{t("addFirstMedicineButton")}</Button>
+                <Button className="h-11 font-extrabold">{t("addFirstMedicineButton")}</Button>
               </Link>
             </div>
           )}
         </Card>
       )}
 
-      {/* Medicines Cards List */}
+      {/* Secondary Feed Cards (24px Radius White Cards + 56px Icon Container + Trailing 40px Circle Action) */}
       <div className="space-y-3.5">
         {medicines.map((med) => {
           const isLowStock =
@@ -307,104 +306,110 @@ export default function MedicinesListPage() {
           return (
             <Card
               key={med.id}
-              className={`p-5 cream-transition ${
+              className={`rounded-[24px] p-4 sm:p-5 medical-transition ${
                 med.status === "ended"
-                  ? "opacity-55 border-[#292524]/10"
+                  ? "opacity-55 border-[#EADBCF]/25"
                   : med.status === "paused"
-                  ? "border-[#B45309]/30 bg-[#FFF7ED]"
-                  : "border-[#292524]/11 hover:border-[#292524]/25"
+                  ? "border-[#D97706]/30 bg-[#FEF3C7]/30"
+                  : "border-[#EADBCF]/35 hover:border-[#EADBCF]"
               }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                {/* Medicine info */}
-                <div className="space-y-1.5 flex-1">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="text-lg font-bold text-[#292524] tracking-tight">{med.name}</span>
-                    {med.strength && (
-                      <span className="px-2 py-0.5 rounded-[6px] text-xs font-semibold bg-[#F7E2CA]/70 text-[#292524] border border-[#292524]/10">
-                        {med.strength}
-                      </span>
-                    )}
-
-                    {/* Status Badge */}
-                    {med.status === "paused" && (
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#B45309] border border-[#B45309]/25">
-                        {t("statusPaused")}
-                      </span>
-                    )}
-                    {med.status === "ended" && (
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EFE0CC] text-[#57534E]">
-                        {t("statusEnded")}
-                      </span>
-                    )}
-
-                    {/* Low Stock Badge (STK-4) */}
-                    {isLowStock && med.status === "active" && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FFF7ED] text-[#9F2D00] border border-[#FF6900]/30">
-                        <AlertCircle className="w-3 h-3 text-[#FF6900]" />
-                        <span>{t("lowStockBadge", { days: med.days_remaining })}</span>
-                      </span>
-                    )}
+                <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                  <div
+                    className={`w-14 h-14 rounded-[18px] flex items-center justify-center shrink-0 ${
+                      isLowStock && med.status === "active"
+                        ? "bg-[#C62828]/10 text-[#C62828]"
+                        : "bg-[#EADBCF]/20 text-[#2B2623]"
+                    }`}
+                  >
+                    <Pill className="w-6 h-6" />
                   </div>
 
-                  <p className="text-sm text-[#57534E] flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#292524] shrink-0" />
-                    <span>{formatScheduleText(med)}</span>
-                  </p>
-
-                  {/* Scheduled Alarms Pill Badges */}
-                  {med.status === "active" && !med.as_needed && med.active_schedule?.times_of_day?.length ? (
-                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                      <span className="text-[11px] font-bold text-[#78716C] flex items-center gap-1">
-                        <Bell className="w-3.5 h-3.5 text-[#FF6900]" />
-                        <span>{t("remindersLabel")}:</span>
-                      </span>
-                      {med.active_schedule.times_of_day.map((time) => (
-                        <span
-                          key={time}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[8px] text-[11px] font-bold bg-[#F5D0FE]/55 text-[#292524] border border-[#292524]/10 clock-face"
-                        >
-                          <Clock className="w-2.5 h-2.5" />
-                          <span>{time}</span>
-                          <span className="text-[9px] uppercase tracking-wider text-[#57534E] font-bold">• {t("alarmActiveBadge")}</span>
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[18px] font-extrabold text-[#2B2623] tracking-tight">{med.name}</span>
+                      {med.strength && (
+                        <span className="px-2 py-0.5 rounded-[8px] text-xs font-bold bg-[#FFF8F1] text-[#2B2623] border border-[#EADBCF]/30">
+                          {med.strength}
                         </span>
-                      ))}
-                    </div>
-                  ) : null}
+                      )}
 
-                  {med.instructions && (
-                    <p className="text-xs text-[#78716C] italic">
-                      &quot;{med.instructions}&quot;
+                      {med.status === "paused" && (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FEF3C7] text-[#D97706]">
+                          {t("statusPaused")}
+                        </span>
+                      )}
+                      {med.status === "ended" && (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FFF8F1] text-[#6B5F58]">
+                          {t("statusEnded")}
+                        </span>
+                      )}
+
+                      {isLowStock && med.status === "active" && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#C62828]/10 text-[#C62828]">
+                          <AlertCircle className="w-3 h-3" />
+                          <span>{t("lowStockBadge", { days: med.days_remaining })}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-sm font-medium text-[#6B5F58] flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-[#2B2623] shrink-0" />
+                      <span>{formatScheduleText(med)}</span>
                     </p>
-                  )}
+
+                    {med.status === "active" && !med.as_needed && med.active_schedule?.times_of_day?.length ? (
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5F58] flex items-center gap-1">
+                          <Bell className="w-3 h-3 text-[#C62828]" />
+                          <span>{t("remindersLabel")}:</span>
+                        </span>
+                        {med.active_schedule.times_of_day.map((time) => (
+                          <span
+                            key={time}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF8F1] text-[#2B2623] border border-[#EADBCF]/40 clock-face"
+                          >
+                            <Clock className="w-2.5 h-2.5 text-[#C62828]" />
+                            <span>{time}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {med.instructions && (
+                      <p className="text-xs text-[#8C7E77] italic">
+                        &quot;{med.instructions}&quot;
+                      </p>
+                    )}
+                  </div>
                 </div>
 
-                {/* Stock Details & Actions */}
-                <div className="flex items-center justify-between sm:justify-end gap-4 text-left sm:text-right pt-3 border-t border-[#292524]/10 sm:border-t-0 sm:pt-0 sm:border-l sm:border-[#292524]/10 sm:pl-5">
+                {/* Stock & Circular Action Controls */}
+                <div className="flex items-center justify-between sm:justify-end gap-4 text-left sm:text-right pt-3 border-t border-[#EADBCF]/25 sm:border-t-0 sm:pt-0 sm:border-l sm:border-[#EADBCF]/25 sm:pl-5">
                   <Link
                     href={`/${locale}/medicines/${med.id}/stock`}
-                    className="text-left sm:text-right group hover:opacity-80 cream-transition"
+                    className="text-left sm:text-right group hover:opacity-80 medical-transition"
                     title={t("viewStockHistoryTooltip")}
                   >
-                    <span className="text-xs text-[#78716C] block font-medium">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5F58] block">
                       {t("stockRemaining")}
                     </span>
-                    <span className="text-sm font-bold text-[#292524] clock-face">
+                    <span className="text-sm font-black text-[#2B2623] clock-face">
                       {med.stock_quantity} {med.dose_unit}
                     </span>
                     {!med.as_needed && med.days_remaining !== null && (
-                      <span className="text-xs text-[#57534E] block">
+                      <span className="text-xs text-[#6B5F58] block font-semibold">
                         (~{med.days_remaining} {t("days")})
                       </span>
                     )}
                   </Link>
 
-                  {/* Actions for Authorized Users */}
                   {canManage && med.status !== "ended" && (
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <Link
                         href={`/${locale}/medicines/${med.id}/edit`}
-                        className="p-2 rounded-[10px] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition"
+                        className="w-9 h-9 rounded-full border border-[#EADBCF]/40 inline-flex items-center justify-center text-[#6B5F58] hover:text-[#2B2623] hover:bg-[#FFF8F1] medical-transition"
                         title={t("editTooltip")}
                       >
                         <Edit2 className="w-4 h-4" />
@@ -413,34 +418,33 @@ export default function MedicinesListPage() {
                       <button
                         type="button"
                         onClick={() => handlePauseResume(med)}
-                        className="p-2 rounded-[10px] text-[#57534E] hover:text-[#292524] hover:bg-[#F7E2CA]/60 cream-transition"
+                        className="w-9 h-9 rounded-full border border-[#EADBCF]/40 inline-flex items-center justify-center text-[#6B5F58] hover:text-[#2B2623] hover:bg-[#FFF8F1] medical-transition"
                         title={med.status === "active" ? t("pauseTooltip") : t("resumeTooltip")}
                       >
                         {med.status === "active" ? (
                           <Pause className="w-4 h-4" />
                         ) : (
-                          <Play className="w-4 h-4 text-[#15803D]" />
+                          <Play className="w-4 h-4 text-[#B5472F]" />
                         )}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleEndMedicine(med.id)}
-                        className="p-2 rounded-[10px] text-[#57534E] hover:text-[#C62828] hover:bg-[#FEE2E2] cream-transition"
+                        className="w-9 h-9 rounded-full border border-[#EADBCF]/40 inline-flex items-center justify-center text-[#6B5F58] hover:text-[#C62828] hover:border-[#C62828]/40 medical-transition"
                         title={t("endTooltip")}
                       >
                         <StopCircle className="w-4 h-4" />
                       </button>
 
-                      {/* Test Alarm Button */}
+                      {/* 40px Circular Trailing Action Button (Changes to Red on Hover) */}
                       <button
                         type="button"
                         onClick={() => handleTestAlarm(med)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-bold bg-[#1C1917] text-[#FFF0DF] hover:bg-[#292524] cream-transition active:scale-95 ml-1"
+                        className="w-10 h-10 rounded-full border border-[#EADBCF]/50 bg-white text-[#2B2623] hover:bg-[#C62828] hover:text-white hover:border-[#C62828] inline-flex items-center justify-center medical-transition active:scale-95"
                         title={t("testAlarmButton")}
                       >
-                        <Volume2 className="w-3.5 h-3.5 text-[#EFABFB] shrink-0" />
-                        <span className="hidden sm:inline">{t("testAlarmButton")}</span>
+                        <Volume2 className="w-4 h-4" />
                       </button>
                     </div>
                   )}

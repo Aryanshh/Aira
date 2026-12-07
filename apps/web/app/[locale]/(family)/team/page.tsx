@@ -180,14 +180,13 @@ export default function CareTeamPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#78716C] mb-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#FF6900]" />
-            <span>{locale === "hi" ? "परिवार व केयरगिवर टीम" : "Care Circle"}</span>
+          <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.16em] text-[#6B5F58] block mb-1">
+            {locale === "hi" ? "परिवार व केयरगिवर टीम" : "CARE CIRCLE"}
           </span>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#292524] tracking-[-0.02em]">
+          <h1 className="text-[28px] sm:text-[32px] font-black text-[#2B2623] tracking-tight">
             {t("title", { name: selectedElder.preferred_name || selectedElder.full_name })}
           </h1>
-          <p className="text-sm text-[#57534E] mt-1">{t("subtitle")}</p>
+          <p className="text-sm font-medium text-[#6B5F58] mt-0.5">{t("subtitle")}</p>
         </div>
 
         {selectedElder.is_owner && (

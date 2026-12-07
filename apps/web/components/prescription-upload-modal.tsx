@@ -190,7 +190,7 @@ export function PrescriptionUploadModal({
       dose_unit: "tablet",
       times_of_day: ["08:00"],
       instructions: locale === "hi" ? "भोजन के बाद" : "After meal",
-      color_tag: "#3B82F6",
+      color_tag: "#D95338",
       stock_quantity: 30,
       refill_threshold_days: 7,
       confidence: 1.0,
